@@ -1,0 +1,11 @@
+@import 'tailwindcss';
+
+/* Tailwind v4: declare the dark variant so it triggers off `.dark` on <html>. */
+@variant dark (&:where(.dark, .dark *));
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}

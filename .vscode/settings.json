@@ -1,0 +1,35 @@
+{
+  "editor.defaultFormatter": "esbenp.prettier-vscode",
+  "editor.formatOnSave": true,
+  "editor.codeActionsOnSave": {
+    "source.fixAll.eslint": "explicit"
+  },
+
+  // Use the workspace's TypeScript, not the bundled one. Matters for matching CI behaviour.
+  "typescript.tsdk": "node_modules/typescript/lib",
+  "typescript.enablePromptUseWorkspaceTsdk": true,
+
+  // ESLint flat config
+  "eslint.useFlatConfig": true,
+  "eslint.validate": ["javascript", "typescript", "typescriptreact"],
+
+  // Tailwind v4 IntelliSense — match class attribute names used in the code
+  "tailwindCSS.experimental.classRegex": [
+    ["className=\\{?[\"'`]([^\"'`]*)[\"'`]\\}?", "([^\\s]+)"]
+  ],
+
+  // Vitest — the official extension auto-discovers vitest.config.ts. No extra config needed here.
+
+  "files.eol": "\n",
+  "files.exclude": {
+    "**/node_modules": true,
+    "**/dist": true,
+    "**/.vite": true,
+    "**/coverage": true
+  },
+  "search.exclude": {
+    "**/pnpm-lock.yaml": true,
+    "**/dist": true,
+    "**/coverage": true
+  }
+}
