@@ -26,5 +26,5 @@
 
     "types": ["node", "vitest/globals"]
   },
-  "include": ["src"]
+  "include": ["src", "e2e"]
 }

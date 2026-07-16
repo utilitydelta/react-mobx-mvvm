@@ -37,6 +37,38 @@ export class Logger implements ILogger {
   }
 }
 
+/**
+ * Test logger: records every line and prints it. On a red run Vitest dumps the captured console
+ * for the failing test, so the timeline is the fastest way to see which store reacted to which
+ * bus event, in order. Green runs stay quiet.
+ */
+export class CaptureLogger implements ILogger {
+  readonly lines: string[] = [];
+
+  private emit(level: string, args: unknown[]): void {
+    const line = `${level} ${args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' ')}`;
+    this.lines.push(line);
+    console.log(line);
+  }
+
+  trace(...a: unknown[]): void {
+    this.emit('TRACE', a);
+  }
+  debug(...a: unknown[]): void {
+    this.emit('DEBUG', a);
+  }
+  info(...a: unknown[]): void {
+    this.emit('INFO', a);
+  }
+  warn(...a: unknown[]): void {
+    this.emit('WARN', a);
+  }
+  error(...a: unknown[]): void {
+    this.emit('ERROR', a);
+  }
+  setLevel(): void {}
+}
+
 export class SilentLogger implements ILogger {
   trace(..._args: unknown[]): void {}
   debug(..._args: unknown[]): void {}

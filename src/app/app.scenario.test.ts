@@ -4,13 +4,15 @@ import { registerSingleton, reset, resolve } from '@/infrastructure/container';
 import { ud_di } from './di';
 import { assertBootSubscribers } from './bootSubscribers';
 
-import { type AppBus, TOKEN_IAppBus, type AppBusEvents } from '@/services/AppBus';
+import { type AppBus, TOKEN_IAppBus } from '@/services/AppBus';
+import { TOKEN_BusNarrator } from '@/services/BusNarrator';
 import { FakeClock, TOKEN_IClock } from '@/services/Clock';
 import { SequentialIdGen, TOKEN_IIdGen } from '@/services/IdGen';
-import { type ILogger, TOKEN_ILogger } from '@/services/Logger';
+import { CaptureLogger, TOKEN_ILogger } from '@/services/Logger';
 import { InMemoryLocalData, TOKEN_ILocalData } from '@/services/LocalData';
 import { InMemoryDomPrompt, TOKEN_IDomPrompt } from '@/services/DomPrompt';
 import { InMemoryDomTheme, TOKEN_IDomTheme } from '@/services/DomTheme';
+import { RecordingTraceSink, TOKEN_ITrace, Trace } from '@/services/Trace';
 
 import { TOKEN_AppStore } from '@/views/AppStore';
 import { TOKEN_AuditLogStore, type AuditLogStore } from '@/views/AuditLogStore';
@@ -20,39 +22,15 @@ import { TOKEN_TodoListsStore, type TodoListsStore } from '@/views/TodoListsStor
 import { TodoItemStore } from '@/views/transient/TodoItemStore';
 import { TOKEN_TodoListStore } from '@/views/transient/TodoListStore';
 
-// Records every line and prints it. On a red run Vitest dumps this, and the timeline is the fastest
-// way to see which store reacted to which bus event, in order. Green stays quiet.
-class CaptureLogger implements ILogger {
-  readonly lines: string[] = [];
-  private emit(level: string, args: unknown[]): void {
-    const line = `${level} ${args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' ')}`;
-    this.lines.push(line);
-    console.log(`[scenario] ${line}`);
-  }
-  trace(...a: unknown[]): void {
-    this.emit('TRACE', a);
-  }
-  debug(...a: unknown[]): void {
-    this.emit('DEBUG', a);
-  }
-  info(...a: unknown[]): void {
-    this.emit('INFO', a);
-  }
-  warn(...a: unknown[]): void {
-    this.emit('WARN', a);
-  }
-  error(...a: unknown[]): void {
-    this.emit('ERROR', a);
-  }
-  setLevel(): void {}
-}
-
 // Real graph, fakes swapped in at the leaves. Resolution is lazy, so the real I/O services never
 // construct. Everything above them (bus, stores, transient factories) is the production wiring.
+// The trace override points the shipped BusNarrator at a recording sink: bus narration lands on a
+// typed timeline AND in the captured log, so a red run dumps the whole story.
 function boot() {
   const logger = new CaptureLogger();
   const data = new InMemoryLocalData();
   const prompt = new InMemoryDomPrompt();
+  const timeline = new RecordingTraceSink(logger);
 
   ud_di();
   registerSingleton(TOKEN_ILogger, () => logger);
@@ -61,22 +39,9 @@ function boot() {
   registerSingleton(TOKEN_IIdGen, () => new SequentialIdGen());
   registerSingleton(TOKEN_IDomPrompt, () => prompt);
   registerSingleton(TOKEN_IDomTheme, () => new InMemoryDomTheme());
+  registerSingleton(TOKEN_ITrace, () => new Trace(timeline));
 
-  return { logger, data, prompt };
-}
-
-function narrate(logger: ILogger): void {
-  const bus = resolve(TOKEN_IAppBus);
-  const events: (keyof AppBusEvents)[] = [
-    'URL_CHANGED',
-    'KEY_DOWN',
-    'TODO_PERSISTED',
-    'TOAST_REQUESTED',
-    'THEME_CHANGED',
-  ];
-  for (const event of events) {
-    bus.subscribe(event, (data) => logger.info('bus', event, data as object));
-  }
+  return { logger, data, prompt, timeline };
 }
 
 async function waitFor(cond: () => boolean, label: string): Promise<void> {
@@ -88,18 +53,20 @@ afterEach(() => reset());
 
 describe('app scenario (end-to-end choreography, no DOM render)', () => {
   it('plays the whole todo journey across stores through the bus', async () => {
-    const { logger, data, prompt } = boot();
+    const { logger, data, prompt, timeline } = boot();
 
-    // Same order as main.tsx: subscribers first, assert wiring, publisher (AppStore) last.
-    logger.info('--- boot: resolve subscriber stores ---');
+    // Same order as main.tsx: narrator first, subscribers, assert wiring, publisher last.
+    logger.info('--- boot: resolve narrator + subscriber stores ---');
+    resolve(TOKEN_BusNarrator);
     resolve(TOKEN_ThemeStore);
     const toasts = resolve(TOKEN_ToastStore) as ToastStore;
     const audit = resolve(TOKEN_AuditLogStore) as AuditLogStore;
     const lists = resolve(TOKEN_TodoListsStore) as TodoListsStore;
 
-    expect(() => assertBootSubscribers(resolve(TOKEN_IAppBus) as AppBus)).not.toThrow();
+    expect(() =>
+      assertBootSubscribers(resolve(TOKEN_IAppBus) as AppBus, undefined, 1),
+    ).not.toThrow();
 
-    narrate(logger);
     logger.info('--- boot: resolve AppStore (starts nav + keyboard, publishes initial URL) ---');
     resolve(TOKEN_AppStore);
 
@@ -131,6 +98,12 @@ describe('app scenario (end-to-end choreography, no DOM render)', () => {
     await books.removeItem(books.items[0].id);
     expect(books.items.length).toBe(0);
 
+    // THEME_CHANGED is 'quiet-ok' (nothing subscribes; theme applies via DomTheme): it must be
+    // narrated but never raise the zero-handlers alarm.
+    logger.info('--- step 5: press "d" to toggle the theme ---');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true }));
+    await waitFor(() => timeline.names().includes('bus.THEME_CHANGED'), 'theme narrated');
+
     // The payoff: audit log and toasts came from stores that only subscribed to the bus. They never
     // touched the todo stores.
     expect(audit.entries.map((e) => e.message)).toEqual([
@@ -139,7 +112,8 @@ describe('app scenario (end-to-end choreography, no DOM render)', () => {
       'deleted "Read a book"',
     ]);
     expect(toasts.toasts.map((t) => t.message)).toEqual(['New list: Books', 'Added']);
-    expect(logger.lines.some((l) => l.includes('TODO_PERSISTED'))).toBe(true);
+    expect(timeline.names()).toContain('bus.TODO_PERSISTED');
+    expect(timeline.names()).not.toContain('bus.zero_handlers'); // every event had a live handler
   });
 
   it('resolves transients fresh and singletons cached through the locator, with nested injection', async () => {

@@ -1,3 +1,4 @@
+import { NoopMetrics } from '@/services/Metrics';
 import { describe, expect, it } from 'vitest';
 import { TodoListStore } from './TodoListStore';
 import { TodoItemStore } from './TodoItemStore';
@@ -8,7 +9,7 @@ import { SequentialIdGen } from '@/services/IdGen';
 import { ValidationError } from '@/domain/errors';
 
 function arrange(opts?: { data?: ILocalData }) {
-  const bus = new AppBus(new SilentLogger());
+  const bus = new AppBus(new SilentLogger(), new NoopMetrics());
   const data = opts?.data ?? new InMemoryLocalData();
   const idGen = new SequentialIdGen();
   const makeItem = () => new TodoItemStore(bus, data);

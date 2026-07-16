@@ -1,3 +1,4 @@
+import { NoopMetrics } from '@/services/Metrics';
 import { describe, expect, it } from 'vitest';
 import { TodoItemStore } from './TodoItemStore';
 import { AppBus } from '@/services/AppBus';
@@ -5,7 +6,7 @@ import { SilentLogger } from '@/services/Logger';
 import { FailingLocalData, InMemoryLocalData } from '@/services/LocalData';
 
 function makeStore(opts?: { fail?: boolean }) {
-  const bus = new AppBus(new SilentLogger());
+  const bus = new AppBus(new SilentLogger(), new NoopMetrics());
   const data = opts?.fail ? new FailingLocalData() : new InMemoryLocalData();
   const store = new TodoItemStore(bus, data);
   store.init('list-1', 'item-1', 'Buy milk', false);

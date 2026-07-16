@@ -82,7 +82,7 @@ That is one file, with one purpose. The rest of the test suite ignores `fake-ind
 | `vi.mock('window', ...)` / `jest.mock` of a global             | Invisible at the test site; debugging is hell.               | Inject a service, fake the service.                    |
 | Adding a global test setup file to stub a platform API         | The store has a hard dep on the platform. The smell is real. | Extract a `Dom*` service, fake it per test.            |
 | `fake-indexeddb` / `msw` / similar in the default test setup   | Slow, indirect; tests the wrapper instead of the behaviour.  | In-memory class implementing the domain interface.     |
-| Mocking the bus                                                | It is small and pure. A real instance is easier.             | `new AppBus(new SilentLogger())`.                      |
+| Mocking the bus                                                | It is small and pure. A real instance is easier.             | `new AppBus(new SilentLogger(), new NoopMetrics())`.   |
 | Mocking `Date.now()` / `crypto.randomUUID()` globally          | Brittle across timezones and runners.                        | Inject `IClock` / `IIdGen`, fake per test.             |
 | Snapshot tests of rendered components                          | Tests the JSX, not the behaviour. Breaks on every CSS tweak. | Behaviour lives in stores; assert on observable state. |
 | Mocking `import.meta.env` or other module-level globals        | Same problem as `vi.mock('window')`.                         | Inject a config service if you really need it.         |

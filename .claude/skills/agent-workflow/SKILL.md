@@ -48,7 +48,7 @@ Each one is a way agents lie to themselves and the user about what they verified
 | Type wiring                                                               | **Yes**            | `pnpm typecheck`                                                                                                  |
 | Invariant violations (import direction, floating promises)                | **Yes**            | `pnpm lint`                                                                                                       |
 | Production build                                                          | **Yes**            | `pnpm build`                                                                                                      |
-| Production bundle boots; real `Dom*` wrappers; real IndexedDB persistence | **Yes, pass/fail** | `pnpm test:e2e` (`e2e/smoke.spec.ts`, real Chromium, also a CI job). You cannot watch it; you can read its result |
+| Production bundle boots; real `Dom*` wrappers; real IndexedDB persistence | **Yes, pass/fail** | `pnpm test:e2e` (the `e2e/` suite: smoke + telemetry, real Chromium, also a CI job). You cannot watch it; you can read its result |
 | Real keyboard / navigation / reload behaviour                             | **Smoke level**    | Covered by the e2e journeys (keypress, prompt, deep-link reload). Beyond those journeys: human review             |
 | View renders the right elements                                           | **Partially**      | The e2e suite asserts the key elements; DOM-shape tests with `@testing-library/react` remain discouraged          |
 | Layout, colours, spacing, animations                                      | **No**             | Human review only                                                                                                 |
@@ -93,9 +93,11 @@ Resolution is lazy, so overriding a token after `ud_di()` means the real service
 
 ### Logs are a sensor, not just pass/fail
 
-Pass/fail tells you THAT it broke. The log timeline tells you WHERE. Inject a logger that records and prints every line, and subscribe a narrator to the bus so each event lands in the log in order. On a green run the default reporter stays quiet. On a red run Vitest dumps the captured console for the failing test and you get the whole story: which event fired, which store reacted, in what order. Read that timeline before you touch the code. It beats reasoning about the graph in your head.
+Pass/fail says something broke; the timeline says which layer. The tooling for that ships: wire the shipped `RecordingTraceSink` + `BusNarrator` (see `boot()` in `app.scenario.test.ts`) and every bus event lands in the log in order. On a green run the default reporter stays quiet. On a red run Vitest dumps the captured console for the failing test and you get the whole story: which event fired, which store reacted, in what order. Read that timeline before you touch the code. It beats reasoning about the graph in your head.
 
 That is the loop this repo is built for: write code, run `pnpm test`, read the timeline when it fails, fix, repeat. No browser anywhere in it.
+
+The narrator, the metrics registry, and the e2e extraction of both are shipped and documented in [telemetry-as-oracle](../telemetry-as-oracle/SKILL.md): where to place a metric vs a trace line, how to read them back out of `pnpm test` and `pnpm test:e2e`, and the poll rule for e2e metric assertions.
 
 ## When you are tempted to skip a test
 
@@ -135,11 +137,11 @@ await expect(list.addItem('x'.repeat(81))).rejects.toBeInstanceOf(ValidationErro
 
 A throw that is NOT caught anywhere in your store / service means the store is broken or the test is wrong. Read the trace, find the source. Do not wrap the whole test body in try/catch to "pass it". That is a worse bluff.
 
-## The e2e smoke suite: pass/fail you can read without eyes
+## The e2e suite: pass/fail you can read without eyes
 
-`pnpm test:e2e` runs `e2e/smoke.spec.ts` in a real Chromium against the production bundle (also its own CI job). It is the only oracle that exercises the real `Dom*` wrappers and real IndexedDB; every other test vouches for them via fakes. Run it when your change touches a `Dom*` service, `main.tsx` wiring, persistence, or anything a fake could lie about. You cannot watch the browser, and you do not need to: the result is the signal.
+`pnpm test:e2e` runs the `e2e/` suite (smoke + telemetry) in a real Chromium against the production bundle (also its own CI job). It is the only oracle that exercises the real `Dom*` wrappers and real IndexedDB; every other test vouches for them via fakes. Run it when your change touches a `Dom*` service, `main.tsx` wiring, persistence, or anything a fake could lie about. You cannot watch the browser, and you do not need to: the result is the signal.
 
-Keep it a smoke suite. A handful of journeys through the real stack, not a second store-test layer. Behaviour still gets proven at the store (INVARIANTS rule 18); e2e proves the platform seams.
+Keep it smoke-shaped. A handful of journeys through the real stack plus the telemetry pins, not a second store-test layer. Behaviour still gets proven at the store (INVARIANTS rule 18); e2e proves the platform seams.
 
 ## When you genuinely need a human
 
@@ -172,7 +174,7 @@ Can't tick every box? You are not done. Say so.
 - Composition root: `src/app/di.ts`
 - Test shape: `src/views/transient/TodoListStore.test.ts`
 - Choreography / integration test: `src/app/app.scenario.test.ts`
-- E2E smoke (real browser, CI): `e2e/smoke.spec.ts`
+- E2E suite (real browser, CI): `e2e/smoke.spec.ts` + `e2e/telemetry.spec.ts`
 - Logger for debugging: `src/services/Logger.ts`
 - Error types you can `expect.toBeInstanceOf` against: `src/domain/errors.ts`
 - The orientation file you should have read first: `/CLAUDE.md`

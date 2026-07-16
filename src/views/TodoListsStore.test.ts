@@ -1,3 +1,4 @@
+import { NoopMetrics } from '@/services/Metrics';
 import { describe, expect, it, vi } from 'vitest';
 import { TodoListsStore } from './TodoListsStore';
 import { TodoListStore } from './transient/TodoListStore';
@@ -21,7 +22,7 @@ function arrange(seed?: {
   lists?: Array<{ id: string; name: string }>;
   items?: Array<{ id: string; listId: string; label: string; done: boolean }>;
 }) {
-  const bus = new AppBus(new SilentLogger());
+  const bus = new AppBus(new SilentLogger(), new NoopMetrics());
   const data = new InMemoryLocalData();
   for (const l of seed?.lists ?? []) void data.put('lists', l.id, l);
   for (const i of seed?.items ?? []) void data.put('items', i.id, i);

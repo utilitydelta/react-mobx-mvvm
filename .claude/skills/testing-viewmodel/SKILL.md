@@ -19,7 +19,7 @@ Pick the cheapest layer that can catch the failure, then stop.
 | -------------- | ------------------------------ | ------------------------------------------------------------------------------- | ---------------------------------------------------- |
 | Unit (default) | `pnpm test`, milliseconds      | Store and service logic                                                         | `*Store.test.ts` next to the store                   |
 | Integration    | `pnpm test`, same run          | Container wiring, boot order, cross-store choreography through the bus          | `src/app/di.test.ts`, `src/app/app.scenario.test.ts` |
-| E2E smoke      | `pnpm test:e2e`, real Chromium | The production bundle booting, real `Dom*` wrappers, real IndexedDB persistence | `e2e/smoke.spec.ts`, runs in CI                      |
+| E2E            | `pnpm test:e2e`, real Chromium | The production bundle booting, real `Dom*` wrappers, real IndexedDB persistence | the `e2e/` suite (smoke + telemetry), runs in CI     |
 
 Nothing in any layer verifies look and feel. Layout, colour, spacing, animation stay human-review-only; flag them.
 
@@ -30,12 +30,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { FooStore } from './FooStore';
 import { AppBus } from '@/services/AppBus';
 import { SilentLogger } from '@/services/Logger';
+import { NoopMetrics } from '@/services/Metrics';
 import { type ILocalData, InMemoryLocalData } from '@/services/LocalData';
 
 describe('FooStore', () => {
   it('does the thing', async () => {
     // Arrange
-    const bus = new AppBus(new SilentLogger());
+    const bus = new AppBus(new SilentLogger(), new NoopMetrics());
     const data: ILocalData = new InMemoryLocalData();
     const store = new FooStore(bus, data);
 
@@ -71,7 +72,7 @@ This skill is for per-store unit tests. They build their own bus and fakes and n
 | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | Pure-data interface (`IClock`, `IIdGen`)                          | Plain object literal                                                                                                                     |
 | Has methods you want to assert call counts on                     | `vi.fn()`-backed object                                                                                                                  |
-| Small pure service (`AppBus`)                                     | Real instance (with `new SilentLogger()` for its constructor). The bus is small; mocking it is more work than constructing it.           |
+| Small pure service (`AppBus`)                                     | Real instance (`new AppBus(new SilentLogger(), new NoopMetrics())`). The bus is small; mocking it is more work than constructing it.           |
 | `ILogger`                                                         | `new SilentLogger()` from `@/services/Logger`. Use a real `new Logger()` with `setLevel('debug')` when you genuinely need to see output. |
 | Has DOM or platform side-effects (`DomNavigation`, `DomKeyboard`) | Plain object literal stub of the interface                                                                                               |
 | Transient locator                                                 | A plain object whose `resolve` hand-constructs the expected class                                                                        |
@@ -117,4 +118,4 @@ A hard test is the design talking back to you.
 - Singleton coordinating transients: `src/views/TodoListsStore.test.ts`
 - Cross-store choreography (integration): `src/app/app.scenario.test.ts`
 - Real graph resolution + deep-link boot (integration): `src/app/di.test.ts`
-- Real browser + real IndexedDB (e2e smoke, CI): `e2e/smoke.spec.ts`
+- Real browser + real IndexedDB (e2e, CI): `e2e/smoke.spec.ts` and `e2e/telemetry.spec.ts`

@@ -12,6 +12,7 @@ MVVM the way WPF did it in 2006, minus the part WPF got wrong. React is the view
 - Browser APIs are injected services. `window.history` behind `DomNavigation`, `keydown` behind `DomKeyboard`, `window.prompt` behind `DomPrompt`. No router, no shortcut library, no toast library.
 - Async is async/await. A Babel transform wraps async store methods as MobX flows. No thunks, no sagas, no query keys, no `runInAction` litter.
 - Tests render nothing. Construct the store with fakes, call a method, assert. Milliseconds. No DOM, no `act()`, no `renderHook`.
+- Telemetry is an oracle, not a dashboard. A hand-rolled metrics registry and a bus-fed trace timeline, both landing in ordinary test output with no extra tooling. Built for agents debugging without a browser.
 
 ## The code you actually write
 
@@ -64,7 +65,7 @@ And the failure path is a real test, not a hope:
 
 ```ts
 it('toggleDone rolls back when persistence throws ServerError', async () => {
-  const store = new TodoItemStore(new AppBus(new SilentLogger()), new FailingLocalData());
+  const store = new TodoItemStore(new AppBus(new SilentLogger(), new NoopMetrics()), new FailingLocalData());
   store.init('list-1', 'item-1', 'Buy milk', false);
   await store.toggleDone();
   expect(store.done).toBe(false);
@@ -125,7 +126,7 @@ The demo persists to IndexedDB with simulated latency, so the optimistic-add and
 1. [INVARIANTS.md](./INVARIANTS.md). The rules, each with a forbidden list. The codebase makes sense after this.
 2. [docs/architecture.md](./docs/architecture.md). The layers, the container, the bus, the naming.
 3. [docs/mobx-minimum-surface.md](./docs/mobx-minimum-surface.md). Three MobX concepts. The rest is banned, on purpose.
-4. [.claude/skills/](./.claude/skills/). One skill per topic: testing, mocking, errors, the bus, DI, ViewModels, Views.
+4. [.claude/skills/](./.claude/skills/). One skill per topic; the folder is the index.
 5. [CONTRIBUTING.md](./CONTRIBUTING.md). Commands, VSCode debug setup, the PR bar.
 
 ## Stack

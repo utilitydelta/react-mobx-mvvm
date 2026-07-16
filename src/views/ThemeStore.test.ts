@@ -1,3 +1,4 @@
+import { NoopMetrics } from '@/services/Metrics';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ThemeStore } from './ThemeStore';
 import { AppBus } from '@/services/AppBus';
@@ -15,7 +16,7 @@ describe('ThemeStore', () => {
   }
 
   beforeEach(() => {
-    bus = new AppBus(new SilentLogger());
+    bus = new AppBus(new SilentLogger(), new NoopMetrics());
     storage = new InMemoryLocalStorage();
     domTheme = new InMemoryDomTheme();
   });
@@ -27,7 +28,7 @@ describe('ThemeStore', () => {
       if (stored) s.set('theme', stored);
       const dt = new InMemoryDomTheme();
       dt.systemDark = systemDark;
-      return new ThemeStore(new AppBus(new SilentLogger()), s, dt).theme;
+      return new ThemeStore(new AppBus(new SilentLogger(), new NoopMetrics()), s, dt).theme;
     };
     expect(make('dark', false)).toBe('dark');
     expect(make(null, true)).toBe('dark');

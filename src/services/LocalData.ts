@@ -3,6 +3,7 @@ import { token } from '@/infrastructure/container';
 import { ServerError } from '@/domain/errors';
 import { type IClock } from './Clock';
 import { type ILogger } from './Logger';
+import { type IMetrics } from './Metrics';
 
 export interface ILocalData {
   get<T>(store: string, key: string): Promise<T | undefined>;
@@ -25,6 +26,7 @@ export class LocalData implements ILocalData {
   constructor(
     private clock: IClock,
     private logger: ILogger,
+    private metrics: IMetrics,
   ) {
     this.dbPromise = openDB(DB_NAME, DB_VERSION, {
       upgrade(db) {
@@ -35,24 +37,47 @@ export class LocalData implements ILocalData {
     });
   }
 
-  async get<T>(store: string, key: string): Promise<T | undefined> {
-    await this.simulate(`get ${store}/${key}`);
-    return (await this.dbPromise).get(store, key) as Promise<T | undefined>;
+  get<T>(store: string, key: string): Promise<T | undefined> {
+    return this.timed('get', store, async () => {
+      await this.simulate(`get ${store}/${key}`);
+      return (await this.dbPromise).get(store, key) as Promise<T | undefined>;
+    });
   }
 
-  async put<T>(store: string, key: string, value: T): Promise<void> {
-    await this.simulate(`put ${store}/${key}`);
-    await (await this.dbPromise).put(store, value as never, key);
+  put<T>(store: string, key: string, value: T): Promise<void> {
+    return this.timed('put', store, async () => {
+      await this.simulate(`put ${store}/${key}`);
+      await (await this.dbPromise).put(store, value as never, key);
+    });
   }
 
-  async delete(store: string, key: string): Promise<void> {
-    await this.simulate(`delete ${store}/${key}`);
-    await (await this.dbPromise).delete(store, key);
+  delete(store: string, key: string): Promise<void> {
+    return this.timed('delete', store, async () => {
+      await this.simulate(`delete ${store}/${key}`);
+      await (await this.dbPromise).delete(store, key);
+    });
   }
 
-  async all<T>(store: string): Promise<T[]> {
-    await this.simulate(`all ${store}`);
-    return (await this.dbPromise).getAll(store) as Promise<T[]>;
+  all<T>(store: string): Promise<T[]> {
+    return this.timed('all', store, async () => {
+      await this.simulate(`all ${store}`);
+      return (await this.dbPromise).getAll(store) as Promise<T[]>;
+    });
+  }
+
+  // The seam is the whole op: counted on entry, latency measured off the injected clock. The
+  // in-memory and failing fakes stay uninstrumented by design.
+  private async timed<T>(op: string, store: string, fn: () => Promise<T>): Promise<T> {
+    this.metrics.counter('local_data_ops_total', { op, store });
+    const start = this.clock.now();
+    try {
+      return await fn();
+    } finally {
+      this.metrics.histogram('local_data_op_duration_ms', this.clock.now() - start, {
+        op,
+        store,
+      });
+    }
   }
 
   private async simulate(label: string): Promise<void> {

@@ -1,6 +1,7 @@
 import { registerSingleton, registerTransient, resolve } from '@/infrastructure/container';
 
 import { AppBus, TOKEN_IAppBus } from '@/services/AppBus';
+import { BusNarrator, TOKEN_BusNarrator } from '@/services/BusNarrator';
 import { Clock, TOKEN_IClock } from '@/services/Clock';
 import { DomKeyboard, TOKEN_IDomKeyboard } from '@/services/DomKeyboard';
 import { DomNavigation, TOKEN_IDomNavigation } from '@/services/DomNavigation';
@@ -10,6 +11,8 @@ import { IdGen, TOKEN_IIdGen } from '@/services/IdGen';
 import { LocalData, TOKEN_ILocalData } from '@/services/LocalData';
 import { LocalStorage, TOKEN_ILocalStorage } from '@/services/LocalStorage';
 import { Logger, TOKEN_ILogger } from '@/services/Logger';
+import { APP_METRICS, MetricsRegistry, TOKEN_IMetrics } from '@/services/Metrics';
+import { ConsoleTraceSink, TOKEN_ITrace, Trace } from '@/services/Trace';
 
 import { AppStore, TOKEN_AppStore } from '@/views/AppStore';
 import { AuditLogStore, TOKEN_AuditLogStore } from '@/views/AuditLogStore';
@@ -22,12 +25,21 @@ import { TodoListStore, TOKEN_TodoListStore } from '@/views/transient/TodoListSt
 // The ONLY place register* is called. The dependency graph is visible here.
 export function ud_di(): void {
   registerSingleton(TOKEN_ILogger, () => new Logger());
-  registerSingleton(TOKEN_IAppBus, (r) => new AppBus(r(TOKEN_ILogger)));
+  registerSingleton(TOKEN_IMetrics, () => new MetricsRegistry(APP_METRICS));
+  registerSingleton(TOKEN_ITrace, (r) => new Trace(new ConsoleTraceSink(r(TOKEN_ILogger))));
+  registerSingleton(TOKEN_IAppBus, (r) => new AppBus(r(TOKEN_ILogger), r(TOKEN_IMetrics)));
+  registerSingleton(
+    TOKEN_BusNarrator,
+    (r) => new BusNarrator(r(TOKEN_IAppBus) as AppBus, r(TOKEN_ITrace)),
+  );
   registerSingleton(TOKEN_IClock, () => new Clock());
   registerSingleton(TOKEN_IIdGen, () => new IdGen());
   registerSingleton(TOKEN_ILocalStorage, () => new LocalStorage());
   registerSingleton(TOKEN_IDomTheme, () => new DomTheme());
-  registerSingleton(TOKEN_ILocalData, (r) => new LocalData(r(TOKEN_IClock), r(TOKEN_ILogger)));
+  registerSingleton(
+    TOKEN_ILocalData,
+    (r) => new LocalData(r(TOKEN_IClock), r(TOKEN_ILogger), r(TOKEN_IMetrics)),
+  );
   registerSingleton(
     TOKEN_IDomNavigation,
     (r) => new DomNavigation(r(TOKEN_IAppBus), r(TOKEN_ILogger)),

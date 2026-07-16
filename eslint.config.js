@@ -13,7 +13,7 @@ export default tseslint.config(
 
   // Type-aware rules — slower, but catch real bugs in async stores. Worth it.
   {
-    files: ['src/**/*.{ts,tsx}'],
+    files: ['src/**/*.{ts,tsx}', 'e2e/**/*.ts'],
     languageOptions: {
       ecmaVersion: 2022,
       globals: globals.browser,
@@ -75,6 +75,15 @@ export default tseslint.config(
     files: ['src/**/*.test.{ts,tsx}'],
     rules: {
       '@typescript-eslint/no-unused-vars': 'off',
+    },
+  },
+
+  // Playwright fixtures name their callback `use`, which trips the React hooks rule. The
+  // async-hygiene rules stay on: a dropped `await expect.poll(...)` asserts nothing.
+  {
+    files: ['e2e/**/*.ts'],
+    rules: {
+      'react-hooks/rules-of-hooks': 'off',
     },
   },
 

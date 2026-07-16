@@ -1,3 +1,4 @@
+import { NoopMetrics } from '@/services/Metrics';
 import { describe, expect, it } from 'vitest';
 import { AuditLogStore } from './AuditLogStore';
 import { AppBus } from '@/services/AppBus';
@@ -6,7 +7,7 @@ import { FakeClock } from '@/services/Clock';
 
 describe('AuditLogStore', () => {
   it('records an awaited TODO_PERSISTED before the publisher resolves', async () => {
-    const bus = new AppBus(new SilentLogger());
+    const bus = new AppBus(new SilentLogger(), new NoopMetrics());
     const store = new AuditLogStore(bus, new FakeClock(1234));
 
     await bus.todoPersisted({ listId: 'l', itemId: 'i', action: 'created', label: 'milk' });
@@ -15,7 +16,7 @@ describe('AuditLogStore', () => {
   });
 
   it('clear empties entries; toggleExpanded flips', async () => {
-    const bus = new AppBus(new SilentLogger());
+    const bus = new AppBus(new SilentLogger(), new NoopMetrics());
     const store = new AuditLogStore(bus, new FakeClock(1234));
     await bus.todoPersisted({ listId: 'l', itemId: 'i', action: 'created', label: 'x' });
     expect(store.entries.length).toBe(1);

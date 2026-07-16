@@ -1,3 +1,4 @@
+import { NoopMetrics } from '@/services/Metrics';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastStore } from './ToastStore';
 import { AppBus } from '@/services/AppBus';
@@ -10,7 +11,7 @@ describe('ToastStore', () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
-    bus = new AppBus(new SilentLogger());
+    bus = new AppBus(new SilentLogger(), new NoopMetrics());
     store = new ToastStore(bus, new SequentialIdGen('t'));
   });
 

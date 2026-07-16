@@ -16,7 +16,7 @@ Knowledge flows one direction: a View resolves its ViewModel with `useResolve(TO
 | -------------- | -------------------------- | ------------------------------------------------------------------------ |
 | View           | `src/views/` (`*View.tsx`) | `AppView`, `TodoListsView`, `TodoItemView`                               |
 | ViewModel      | `src/views/` (`*Store.ts`) | `AppStore`, `TodoListsStore`, `TodoItemStore`                            |
-| Service        | `src/services/`            | `AppBus`, `Logger`, `LocalData`, `Clock`, `DomNavigation`, `DomKeyboard` |
+| Service        | `src/services/`            | `AppBus`, `Logger`, `Metrics`, `Trace`, `LocalData`, `DomNavigation`     |
 | Domain         | `src/domain/`              | `errors.ts` (tagged `DomainError` classes, `invariant`, `Result`)        |
 | Infrastructure | `src/infrastructure/`      | `EventBus`, `OrderedEventBus`, `container`, `useResolve`                 |
 | Composition    | `src/app/`                 | `di.ts`, `main.tsx`                                                      |
@@ -33,8 +33,8 @@ DI here is a ~50-line hand-rolled container in `src/infrastructure/container.ts`
 // src/app/di.ts
 export function ud_di(): void {
   registerSingleton(TOKEN_ILogger, () => new Logger());
-  registerSingleton(TOKEN_IAppBus, (r) => new AppBus(r(TOKEN_ILogger)));
-  registerSingleton(TOKEN_ILocalData, (r) => new LocalData(r(TOKEN_IClock), r(TOKEN_ILogger)));
+  registerSingleton(TOKEN_IMetrics, () => new MetricsRegistry(APP_METRICS));
+  registerSingleton(TOKEN_IAppBus, (r) => new AppBus(r(TOKEN_ILogger), r(TOKEN_IMetrics)));
   // ...
 }
 ```
@@ -134,6 +134,8 @@ Three dispatch modes, picked per call site: fire-and-forget `publish`, awaited-p
 
 In this repo: `TOAST_REQUESTED`, `THEME_CHANGED`, `URL_CHANGED`, `KEY_DOWN` are fire-and-forget. `TODO_PERSISTED` is awaited.
 
+The bus is also where the telemetry lives: `AppBus` counts every publish, and `BusNarrator` feeds every event onto a trace timeline that shows up in the run output with no extra wiring (INVARIANTS rule 21, [.claude/skills/telemetry-as-oracle/SKILL.md](../.claude/skills/telemetry-as-oracle/SKILL.md)).
+
 ## Browser APIs are services
 
 Navigation is `DomNavigation`: `window.history` and `window.location` wrapped, with `popstate` publishing `URL_CHANGED`. Keyboard shortcuts are `DomKeyboard`: `document.addEventListener('keydown', ...)`, publishing `KEY_DOWN` with form-control suppression. No router. No keyboard library.
@@ -150,10 +152,10 @@ The one exception: mutations inside non-async callbacks that fire later, like a 
 
 - `src/app/`: composition root and entry. `di.ts` is the only place registrations happen; `main.tsx` calls `ud_di()`, eager-resolves the boot singletons, renders. `index.css` is the Tailwind v4 entry.
 - `src/infrastructure/`: the framework, not the app. `container.ts` (`token<T>`, `registerSingleton`, `registerTransient`, `resolve`), `EventBus.ts`, `OrderedEventBus.ts`, `useResolve.ts`. Copies into a new repo unchanged.
-- `src/services/`: cross-cutting capability behind `I<Name>` interfaces, token and in-memory fake in the same file. `AppBus`, `Logger`, `Clock`, `IdGen`, `LocalData`, `LocalStorage`, `DomTheme`, `DomNavigation`, `DomKeyboard`, `DomPrompt`.
+- `src/services/`: cross-cutting capability behind `I<Name>` interfaces, token and in-memory fake in the same file. `AppBus`, `Logger`, `Metrics`, `Trace`, `BusNarrator`, `Clock`, `IdGen`, `LocalData`, `LocalStorage`, `DomTheme`, `DomNavigation`, `DomKeyboard`, `DomPrompt`.
 - `src/domain/`: tagged errors and pure value types. `errors.ts`.
 - `src/views/`: every ViewModel + View pair. Singletons at the top level (`AppStore`, `TodoListsStore`, `ThemeStore`, `ToastStore`, `AuditLogStore`, each with its `*View.tsx`, plus `ErrorBoundaryView`); one-per-item transients under `transient/` (`TodoListStore`, `TodoItemStore`, with their views).
-- `e2e/`: the Playwright smoke suite. Real browser, real IndexedDB, CI-run.
+- `e2e/`: the Playwright suite. Real browser, real IndexedDB, CI-run. `telemetry.ts` is the fixture that dumps the trace timeline on failure plus the scrape helpers.
 
 ## Naming conventions
 
@@ -168,4 +170,4 @@ The one exception: mutations inside non-async callbacks that fire later, like a 
 
 ## Testing
 
-ViewModels are POCOs: tested by direct instantiation with mocked dependencies. Arrange / Act / Assert. No view, no DOM, no container, no render. Full prose in [.claude/skills/testing-viewmodel/SKILL.md](../.claude/skills/testing-viewmodel/SKILL.md). Every store in this repo ships with a `*.test.ts`; read those alongside the skill. A CI-run Playwright smoke suite (`e2e/smoke.spec.ts`) covers the real browser layer: production bundle boot, real `Dom*` wrappers, real IndexedDB.
+ViewModels are POCOs: tested by direct instantiation with mocked dependencies. Arrange / Act / Assert. No view, no DOM, no container, no render. Full prose in [.claude/skills/testing-viewmodel/SKILL.md](../.claude/skills/testing-viewmodel/SKILL.md). Every store in this repo ships with a `*.test.ts`; read those alongside the skill. The CI-run Playwright `e2e/` suite (smoke + telemetry specs) covers the real browser layer: production bundle boot, real `Dom*` wrappers, real IndexedDB.

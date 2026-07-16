@@ -14,8 +14,8 @@ Full prose: [docs/architecture.md](../../../docs/architecture.md) (DI section). 
 ```ts
 // src/app/di.ts
 registerSingleton(TOKEN_ILogger, () => new Logger());
-registerSingleton(TOKEN_IAppBus, (r) => new AppBus(r(TOKEN_ILogger)));
-registerSingleton(TOKEN_ILocalData, (r) => new LocalData(r(TOKEN_IClock), r(TOKEN_ILogger)));
+registerSingleton(TOKEN_IAppBus, (r) => new AppBus(r(TOKEN_ILogger), r(TOKEN_IMetrics)));
+registerSingleton(TOKEN_ILocalData, (r) => new LocalData(r(TOKEN_IClock), r(TOKEN_ILogger), r(TOKEN_IMetrics)));
 registerTransient(
   TOKEN_TodoItemStore,
   (r) => new TodoItemStore(r(TOKEN_IAppBus), r(TOKEN_ILocalData)),
@@ -66,6 +66,7 @@ registerSingleton(
       r(TOKEN_IAppBus),
       r(TOKEN_IIdGen),
       r(TOKEN_IDomNavigation),
+      r(TOKEN_IDomPrompt),
       r(TOKEN_ILocalData),
       () => resolve(TOKEN_TodoListStore), // factory for each new list
     ),
@@ -95,7 +96,7 @@ In tests, you pass a plain function that constructs the transient with whatever 
 
 ```ts
 const makeList = () => new TodoListStore(bus, data, idGen, () => new TodoItemStore(bus, data));
-const lists = new TodoListsStore(bus, idGen, nav, data, makeList);
+const lists = new TodoListsStore(bus, idGen, nav, prompt, data, makeList);
 ```
 
 ## Eager resolution at startup
@@ -103,14 +104,17 @@ const lists = new TodoListsStore(bus, idGen, nav, data, makeList);
 Some singletons must subscribe to bus events at startup, before any view resolves them. Those get an eager `resolve(...)` line in `src/app/main.tsx`:
 
 ```ts
-// Subscribers first.
+// Narrator first: constructor-time publishes land on the trace timeline.
+resolve(TOKEN_BusNarrator);
+
+// Subscribers next.
 resolve(TOKEN_ThemeStore);
 resolve(TOKEN_ToastStore);
 resolve(TOKEN_AuditLogStore);
 resolve(TOKEN_TodoListsStore);
 
-// Assert wiring before any publisher runs.
-assertBootSubscribers(resolve(TOKEN_IAppBus) as AppBus);
+// Assert wiring before any publisher runs. The offset discounts the narrator's subscriptions.
+assertBootSubscribers(resolve(TOKEN_IAppBus) as AppBus, undefined, 1);
 
 // Publishers last: AppStore's constructor calls nav.start(), which publishes URL_CHANGED.
 resolve(TOKEN_AppStore);
@@ -118,7 +122,7 @@ resolve(TOKEN_AppStore);
 
 Rule: if the constructor calls `bus.subscribe(...)` and no view resolves the store during initial render, eager-resolve it. When in doubt, eager-resolve. One line.
 
-**Order matters.** The bus drops a publish with zero handlers _silently_: no throw, no log. A store that publishes in its constructor (e.g. AppStore → `nav.start()` → `URL_CHANGED`) must resolve _after_ its subscribers. Otherwise the boot event vanishes and the bug surfaces only on a deep link or hard refresh. So eager-resolve subscribers first, publishers last. `assertBootSubscribers` (`src/app/bootSubscribers.ts`) turns a forgotten subscriber into a loud boot-time `InvariantError`. Add the event to `BOOT_REQUIRED_SUBSCRIBERS` when its delivery is load-bearing. This is INVARIANTS rule 20.
+**Order matters.** The bus drops a publish with zero handlers _silently_: no throw, no log. A store that publishes in its constructor (e.g. AppStore → `nav.start()` → `URL_CHANGED`) must resolve _after_ its subscribers. Otherwise the boot event vanishes and the bug surfaces only on a deep link or hard refresh. So eager-resolve subscribers first, publishers last. `assertBootSubscribers` (`src/app/bootSubscribers.ts`) turns a forgotten subscriber into a loud boot-time `InvariantError`. Classify the event as `'required'` in `BUS_SUBSCRIBER_POLICY` (`AppBus.ts`) when its delivery is load-bearing; `BOOT_REQUIRED_SUBSCRIBERS` derives from that map. This is INVARIANTS rule 20.
 
 ## Banned
 
@@ -140,7 +144,7 @@ Rule: if the constructor calls `bus.subscribe(...)` and no view resolves the sto
 4. Export the interface (if applicable) and the token: `export const TOKEN_X = token<X>('X')`.
 5. Write the class. Plain TypeScript, constructor takes dependencies as plain typed params.
 6. Add the registration to `ud_di()` in `src/app/di.ts`.
-7. If the singleton subscribes to the bus on construction, add an eager `resolve(...)` line in `src/app/main.tsx`, above any publisher (see "Eager resolution at startup"). If its event must be delivered at boot, add it to `BOOT_REQUIRED_SUBSCRIBERS`.
+7. If the singleton subscribes to the bus on construction, add an eager `resolve(...)` line in `src/app/main.tsx`, above any publisher (see "Eager resolution at startup"). If its event must be delivered at boot, classify it `'required'` in `BUS_SUBSCRIBER_POLICY`.
 
 ## Reference
 

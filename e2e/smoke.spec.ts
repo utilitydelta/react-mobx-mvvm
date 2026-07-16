@@ -1,4 +1,5 @@
-import { test, expect, type Page } from '@playwright/test';
+import { type Page } from '@playwright/test';
+import { test, expect } from './telemetry';
 
 // Each test runs in a fresh browser context (fresh IndexedDB), so the journeys are independent.
 // The seeded first-run state is two empty lists: Groceries and Reading.

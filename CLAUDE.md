@@ -4,7 +4,7 @@ You are an LLM agent (Claude Code, Cursor, etc.) working in a React + TypeScript
 
 By design, and in your favour. **You cannot drive a browser. This architecture means you do not need to.** Every behaviour that matters lives in a `*Store.ts` class that is a plain TypeScript object. You instantiate it, call its methods, and assert on its observable state. A real test giving real signal. Not a guess, not a "this should work", a literal pass/fail you run with `pnpm test`.
 
-Treat the test suite as your eyes.
+Treat the test suite as your eyes. And they are not just pass/fail: the bus feeds a trace timeline and the seams feed metrics, both surfaced in the output of `pnpm test` and `pnpm test:e2e`, so a red run points at the failing layer instead of leaving you to guess. See [`.claude/skills/telemetry-as-oracle/SKILL.md`](./.claude/skills/telemetry-as-oracle/SKILL.md).
 
 ## Order of reading
 
@@ -12,7 +12,7 @@ Before you touch any code, read these in order:
 
 1. [`INVARIANTS.md`](./INVARIANTS.md). The architectural rules, each with a "banned" list. Almost every "what should I do here?" question is answered there.
 2. [`.claude/skills/agent-workflow/SKILL.md`](./.claude/skills/agent-workflow/SKILL.md). How to make progress without a browser. The loop, the verification rules, the bluffs you must not commit.
-3. The skill for the kind of thing you are adding. One each for ViewModels, Views, the event bus, DI registration, testing, browser-as-services, logging, and error handling. All under `.claude/skills/`.
+3. The skill for the kind of thing you are adding. One per topic, all under `.claude/skills/`.
 
 ## The four commands
 
@@ -25,7 +25,7 @@ pnpm build       # tsc -b && vite build
 
 All four must be green before you commit. Can't get them green? Surface what you found and stop. Do not commit broken code and hope someone else fixes it.
 
-A fifth oracle, `pnpm test:e2e`, drives the production bundle in a real Chromium (`e2e/smoke.spec.ts`; also a CI job). You cannot watch it, but you can read its pass/fail. Run it when a change touches a `Dom*` service, boot wiring, or persistence.
+A fifth oracle, `pnpm test:e2e`, drives the production bundle in a real Chromium (the `e2e/` suite: smoke + telemetry; also a CI job). You cannot watch it, but you can read its pass/fail. Run it when a change touches a `Dom*` service, boot wiring, or persistence.
 
 ## Things you will be tempted to do, and shouldn't
 

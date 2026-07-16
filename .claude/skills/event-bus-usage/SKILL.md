@@ -43,11 +43,11 @@ Pick per call site, not per event type. The same event can be `publish` from one
 
 A publish with no registered handler is a no-op: no throw, no log, no buffering, no replay. Combined with lazy DI that is the classic bug: a singleton subscribes in its constructor, nothing eager-resolves it, the constructor never runs, every event drops. INVARIANTS rule 20 is the rule; `assertBootSubscribers` (`src/app/bootSubscribers.ts`) is the boot-time enforcement, and `handlerCount(event)` on the bus is the primitive to assert wiring in tests.
 
-Adding an event a store must react to at boot? Add it to `BOOT_REQUIRED_SUBSCRIBERS` and eager-resolve the subscriber in `main.tsx` above the publishers.
+Adding an event? Classify it in `BUS_SUBSCRIBER_POLICY` (`AppBus.ts`) first; the compiler forces you. `'required'` events flow into `BOOT_REQUIRED_SUBSCRIBERS` automatically and earn a `bus.zero_handlers` trace if ever published unheard (the `BusNarrator`, see [telemetry-as-oracle](../telemetry-as-oracle/SKILL.md)). Eager-resolve the subscriber in `main.tsx` above the publishers.
 
 Two decisions behind this, so you do not relitigate them:
 
-- **A hand-written required-subscriber list, not a blanket zero-handler warning.** Some events are broadcasts with no required subscriber (`THEME_CHANGED` today). A blanket warning cries wolf and gets muted; the list stays quiet about broadcasts and loud about the load-bearing ones.
+- **A classified event map, not a blanket zero-handler warning.** Some events are broadcasts with no required subscriber (`THEME_CHANGED` today, `'quiet-ok'` in `BUS_SUBSCRIBER_POLICY`). A blanket warning cries wolf and gets muted; the policy stays quiet about broadcasts and loud about the load-bearing ones, at boot (the check) and at runtime (the narrator's `bus.zero_handlers`).
 - **Checked once at boot, not per publish.** "The store was never wired" is a static fact knowable at startup. One `InvariantError` at boot beats a warning buried in a busy runtime console.
 
 ## `OrderedEventBus`: strict global FIFO
@@ -82,9 +82,10 @@ bus.once('FOO', handler);
 
 1. Open `src/services/AppBus.ts`.
 2. Add the event name and payload type to `AppBusEvents`.
-3. Add a typed helper method on `IAppBus` if there is a natural verb. Optional but encouraged.
-4. Implement the helper on `AppBus`, calling `publish` / `publishAndWait` / `publishSequentially` as appropriate.
-5. Subscribe in the consumer's constructor:
+3. Classify it in `BUS_SUBSCRIBER_POLICY` (same file); the `satisfies Record<keyof AppBusEvents, ...>` check fails until you do.
+4. Add a typed helper method on `IAppBus` if there is a natural verb. Optional but encouraged.
+5. Implement the helper on `AppBus`, calling `publish` / `publishAndWait` / `publishSequentially` as appropriate.
+6. Subscribe in the consumer's constructor:
 
 ```ts
 constructor(bus: IAppBus) {

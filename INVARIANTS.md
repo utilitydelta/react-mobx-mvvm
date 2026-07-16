@@ -268,7 +268,7 @@ Forbidden:
 - Wrapping the whole test body in try/catch to make it pass. If the test legitimately throws, the code is wrong or the test is wrong; fix one of them.
 - Claiming a feature is done after editing only a view. The feature lives in a store. If you did not touch a `*Store.ts`, you did not add a feature; you adjusted presentation.
 - Verifying via "render in jsdom and inspect the DOM". That is the wrong tool, and it is slower and less reliable than asserting on the store. Reserve `@testing-library/react` for the rare view-only smoke test, and even then prefer not to.
-- Claiming the UI works without evidence from a real browser. The CI-run Playwright smoke suite (`e2e/smoke.spec.ts`, `pnpm test:e2e`) proves the production bundle boots and the real platform seams hold; an agent can read its pass/fail without watching it. It complements the store test, never replaces it. Anything visual beyond those journeys: say so plainly and mark it for human review. Do not bluff.
+- Claiming the UI works without evidence from a real browser. The CI-run Playwright `e2e/` suite (smoke + telemetry, `pnpm test:e2e`) proves the production bundle boots and the real platform seams hold; an agent can read its pass/fail without watching it. It complements the store test, never replaces it. Anything visual beyond those journeys: say so plainly and mark it for human review. Do not bluff.
 
 Corollary: if a change feels untestable, the design is wrong, not the testing model. Extract the side-effect behind an injected service, fake the service, test the store. See `Clock`, `IdGen`, `LocalData`, `DomNavigation`, `DomKeyboard`, `DomPrompt` for the pattern.
 
@@ -296,9 +296,24 @@ Forbidden:
 
 - A singleton bus subscriber that is not eager-resolved in `src/app/main.tsx`. Subscribing in the constructor is necessary but not sufficient; the constructor has to run before the first publish.
 - `publish` / `publishAndWait` / `publishSequentially` from a constructor whose subscribers are not already alive. Default to publishing from a method, after boot. The one sanctioned exception is a publisher that `main.tsx` eager-resolves _after_ its subscribers and after the boot check. For example, `AppStore`'s constructor calls `nav.start()`, which emits the initial `URL_CHANGED`. That is safe only because of the resolve order below; it is not a license to publish from any constructor.
-- Adding an event a store must react to at boot without adding it to `BOOT_REQUIRED_SUBSCRIBERS` (`src/app/bootSubscribers.ts`).
+- Adding a bus event without classifying it in `BUS_SUBSCRIBER_POLICY` (`src/services/AppBus.ts`). The compiler enforces this; `BOOT_REQUIRED_SUBSCRIBERS` (`src/app/bootSubscribers.ts`) derives from the same map, so one classification feeds both the boot check and the runtime zero-handler alarm (rule 21).
 
-`main.tsx` eager-resolves subscriber stores first, then calls `assertBootSubscribers(...)`, then resolves the publisher (`AppStore`) last. So a construction-time emit lands on live handlers, and a missing handler throws `InvariantError` at boot instead of dropping events at runtime. `di.test.ts` proves the production eager-resolve set satisfies it. Why a targeted list and not a blanket "zero handlers" warning, and why no transient subscriber in the demo: see [.claude/skills/event-bus-usage/SKILL.md](./.claude/skills/event-bus-usage/SKILL.md).
+`main.tsx` eager-resolves the `BusNarrator` first (so constructor-time publishes are narrated), then the subscriber stores, then calls `assertBootSubscribers(..., 1)` (the offset discounts the narrator's own subscriptions), then resolves the publisher (`AppStore`) last. So a construction-time emit lands on live handlers, and a missing handler throws `InvariantError` at boot instead of dropping events at runtime. `di.test.ts` proves the production eager-resolve set satisfies it. Why a targeted list and not a blanket "zero handlers" warning, and why no transient subscriber in the demo: see [.claude/skills/event-bus-usage/SKILL.md](./.claude/skills/event-bus-usage/SKILL.md).
+
+## 21. Telemetry lives at the seams, described in one place
+
+Metrics (`IMetrics`) and trace (`ITrace`) are injected services, like `ILogger`. They exist so an agent (or a human) can reconstruct what the app did from the test output alone: the trace timeline places the failure, the metrics say how many and how long. Doctrine and read-back mechanics: [.claude/skills/telemetry-as-oracle/SKILL.md](./.claude/skills/telemetry-as-oracle/SKILL.md).
+
+Instrumentation goes where the app crosses a seam: bus publishes, service I/O. Every metric name carries a one-line description in `APP_METRICS` (`src/services/Metrics.ts`); the catalog types the names, so an undescribed metric is a compile error. Labels come from bounded sets. `BusNarrator` feeds every bus event onto the timeline and alarms (`bus.zero_handlers`) when a `'required'` event reaches nobody: the runtime half of rule 20.
+
+Forbidden:
+
+- Metric or trace calls in a `*View.tsx` or on any per-render path. Seams only. A counter call costs ~100ns and a few allocations: fine per user action, wrong per frame.
+- MobX `spy()`, OpenTelemetry, decorator instrumentation, a metrics server, time-series math.
+- A label whose value set is unbounded (ids, user input, timestamps).
+- Instrumenting the in-memory or failing fakes. Tests measure the app, not the fake.
+- A read-once metric scrape in e2e. The DOM is optimistic and leads the effects; poll (`expect.poll`) until converged.
+- Casting around `MetricName` to skip the catalog.
 
 ## How to use this file
 
