@@ -15,13 +15,11 @@ For any change:
 
 1. **Find or write the `*Store.ts`** that owns the behaviour. If the behaviour lives in a `*View.tsx`, move it (see INVARIANTS rule 6).
 2. **Write the test first** (or the failing test alongside the change). The test constructs the store directly with fakes, calls the method, asserts on observable state.
-3. **Run `pnpm test`** and watch it. Watch the failure message. Watch the pass.
-4. **Run `pnpm typecheck`** to catch wiring errors the tests miss.
-5. **Run `pnpm lint`** to catch invariant violations (the ESLint config machine-enforces the no-upward-imports rule and async hygiene).
-6. **Run `pnpm build`** to confirm the production bundle still compiles.
-7. Surface the relevant test output in your PR / change summary. Do not paraphrase. Paste it.
+3. **Run `pnpm test`** while you iterate. Watch the failure message. Watch the pass.
+4. **Run `pnpm verify`** before you call it done. Typecheck, lint, format, the full suite, the production build, stopping at the first red.
+5. Surface the relevant output in your PR / change summary. Do not paraphrase. Paste it.
 
-All four green? You have signal. Any one red? You have signal too. Read it and fix it. Do not commit broken code and hope it gets sorted out.
+Green, you have signal. Red, you have signal too. Read it and fix it. Do not commit broken code and hope it gets sorted out.
 
 ## Bluffs you must not commit
 
@@ -40,18 +38,18 @@ Each one is a way agents lie to themselves and the user about what they verified
 
 ## What you can verify
 
-| Layer                                                                     | Verifiable         | How                                                                                                               |
-| ------------------------------------------------------------------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| ViewModel (`*Store.ts`)                                                   | **Yes, fully**     | `pnpm test`; construct + call + assert                                                                            |
-| Service                                                                   | **Yes, fully**     | Same as a ViewModel                                                                                               |
-| Cross-store choreography (bus wiring, multi-store flows)                  | **Yes**            | `pnpm test`; the scenario test boots the real graph with fakes                                                    |
-| Type wiring                                                               | **Yes**            | `pnpm typecheck`                                                                                                  |
-| Invariant violations (import direction, floating promises)                | **Yes**            | `pnpm lint`                                                                                                       |
-| Production build                                                          | **Yes**            | `pnpm build`                                                                                                      |
+| Layer                                                                     | Verifiable         | How                                                                                                                               |
+| ------------------------------------------------------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| ViewModel (`*Store.ts`)                                                   | **Yes, fully**     | `pnpm test`; construct + call + assert                                                                                            |
+| Service                                                                   | **Yes, fully**     | Same as a ViewModel                                                                                                               |
+| Cross-store choreography (bus wiring, multi-store flows)                  | **Yes**            | `pnpm test`; the scenario test boots the real graph with fakes                                                                    |
+| Type wiring                                                               | **Yes**            | `pnpm typecheck`                                                                                                                  |
+| Invariant violations (import direction, floating promises)                | **Yes**            | `pnpm lint`                                                                                                                       |
+| Production build                                                          | **Yes**            | `pnpm build`                                                                                                                      |
 | Production bundle boots; real `Dom*` wrappers; real IndexedDB persistence | **Yes, pass/fail** | `pnpm test:e2e` (the `e2e/` suite: smoke + telemetry, real Chromium, also a CI job). You cannot watch it; you can read its result |
-| Real keyboard / navigation / reload behaviour                             | **Smoke level**    | Covered by the e2e journeys (keypress, prompt, deep-link reload). Beyond those journeys: human review             |
-| View renders the right elements                                           | **Partially**      | The e2e suite asserts the key elements; DOM-shape tests with `@testing-library/react` remain discouraged          |
-| Layout, colours, spacing, animations                                      | **No**             | Human review only                                                                                                 |
+| Real keyboard / navigation / reload behaviour                             | **Smoke level**    | Covered by the e2e journeys (keypress, prompt, deep-link reload). Beyond those journeys: human review                             |
+| View renders the right elements                                           | **Partially**      | The e2e suite asserts the key elements; DOM-shape tests with `@testing-library/react` remain discouraged                          |
+| Layout, colours, spacing, animations                                      | **No**             | Human review only                                                                                                                 |
 
 ## Why this works in your favour
 
@@ -101,14 +99,12 @@ The narrator, the metrics registry, and the e2e extraction of both are shipped a
 
 ## When you are tempted to skip a test
 
-You will be tempted. The temptations and the right answer:
-
 | Temptation                                                        | Reality                                                         | Do this                                                                                                                                |
 | ----------------------------------------------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| "It's just a one-line change"                                     | Then the test is one assertion                                  | Write it. 30 seconds.                                                                                                                  |
+| "It's just a one-line change"                                     | Then the test is one assertion                                  | Write it.                                                                                                                              |
 | "There's no clean way to test this in isolation"                  | Almost always means the code is reaching past its dependencies. | Inject the dependency behind an interface, substitute a fake in the test. See `Clock`, `IdGen`, `LocalData`, `DomPrompt` for examples. |
 | "It's a view, views don't have tests"                             | Correct, views don't. Move the logic to a store and test that.  | Refactor first, then your test exists for free.                                                                                        |
-| "I already wrote a test for the store; the view will just use it" | You have not verified the view wires to the store.              | At minimum, run `pnpm typecheck` and `pnpm build` to catch wiring breakage.                                                            |
+| "I already wrote a test for the store; the view will just use it" | You have not verified the view wires to the store.              | Run `pnpm verify`; typecheck and build catch the wiring breakage.                                                                      |
 | "It's an obvious behaviour"                                       | "Obvious" is how bugs ship                                      | Write the test.                                                                                                                        |
 
 ## Logging while debugging
@@ -141,27 +137,26 @@ A throw that is NOT caught anywhere in your store / service means the store is b
 
 `pnpm test:e2e` runs the `e2e/` suite (smoke + telemetry) in a real Chromium against the production bundle (also its own CI job). It is the only oracle that exercises the real `Dom*` wrappers and real IndexedDB; every other test vouches for them via fakes. Run it when your change touches a `Dom*` service, `main.tsx` wiring, persistence, or anything a fake could lie about. You cannot watch the browser, and you do not need to: the result is the signal.
 
-Keep it smoke-shaped. A handful of journeys through the real stack plus the telemetry pins, not a second store-test layer. Behaviour still gets proven at the store (INVARIANTS rule 18); e2e proves the platform seams.
+Keep it smoke-shaped. A handful of journeys through the real stack plus the telemetry pins, not a second store-test layer. Behaviour still gets proven at the store (INVARIANTS rule 18); e2e proves the platform seams. What earns a step and how to write one: [writing-e2e-journeys](../writing-e2e-journeys/SKILL.md).
 
 ## When you genuinely need a human
 
 What remains after the store tests and the smoke suite is look and feel: a Tailwind class change, a layout tweak, a colour adjustment, a new SVG icon. For those:
 
 1. Make the smallest possible change.
-2. Run `pnpm typecheck`, `pnpm lint`, `pnpm build`. These still apply.
+2. Run `pnpm verify`. It still applies.
 3. In your PR / summary, **explicitly mark the change as "visual / requires human verification"**.
 4. Describe what the user should look at to confirm.
 
 Do not skip steps 3-4. The human reviewing your work needs to know exactly which part you could not verify, and what they have to check by eye.
 
+One other case, and it is not about your change at all: `pnpm test:e2e` failing at browser launch with missing system libraries. That is host setup. The fix is `sudo apt-get`, so you cannot run it. Say plainly that the e2e oracle is unavailable on this machine and ask the human to run `pnpm e2e:deps` once. Do not report e2e as green, do not report your change as broken, and do not go hunting for a workaround.
+
 ## Quick checklist before you say "done"
 
 - [ ] Every new behaviour has a test.
 - [ ] If the change spans stores or adds a bus event, a scenario test covers the choreography.
-- [ ] `pnpm test`: green.
-- [ ] `pnpm typecheck`: green.
-- [ ] `pnpm lint`: green.
-- [ ] `pnpm build`: green.
+- [ ] `pnpm verify`: green.
 - [ ] If the change touches a `Dom*` service, boot wiring, or persistence: `pnpm test:e2e` green (locally or in CI).
 - [ ] If any of the change is visual / DOM / browser-only, it is explicitly flagged for human review.
 - [ ] No `console.log`, no `// TODO test this later`, no `catch (e) {}`.
@@ -174,7 +169,7 @@ Can't tick every box? You are not done. Say so.
 - Composition root: `src/app/di.ts`
 - Test shape: `src/views/transient/TodoListStore.test.ts`
 - Choreography / integration test: `src/app/app.scenario.test.ts`
-- E2E suite (real browser, CI): `e2e/smoke.spec.ts` + `e2e/telemetry.spec.ts`
+- E2E suite (real browser, CI): `e2e/smoke.spec.ts` + `e2e/telemetry.spec.ts`; adding to it: [writing-e2e-journeys](../writing-e2e-journeys/SKILL.md)
 - Logger for debugging: `src/services/Logger.ts`
 - Error types you can `expect.toBeInstanceOf` against: `src/domain/errors.ts`
 - The orientation file you should have read first: `/CLAUDE.md`

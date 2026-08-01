@@ -14,18 +14,23 @@ Before you touch any code, read these in order:
 2. [`.claude/skills/agent-workflow/SKILL.md`](./.claude/skills/agent-workflow/SKILL.md). How to make progress without a browser. The loop, the verification rules, the bluffs you must not commit.
 3. The skill for the kind of thing you are adding. One per topic, all under `.claude/skills/`.
 
-## The four commands
+## The bar
 
 ```bash
-pnpm typecheck   # tsc -b --noEmit
-pnpm lint        # ESLint flat config with type-aware rules + import-direction enforcement
-pnpm test        # Vitest, all ViewModel + service tests
-pnpm build       # tsc -b && vite build
+pnpm verify      # runs all of the below, in order, stops at the first red
 ```
 
-All four must be green before you commit. Can't get them green? Surface what you found and stop. Do not commit broken code and hope someone else fixes it.
+```bash
+pnpm typecheck     # tsc -b --noEmit
+pnpm lint          # ESLint flat config with type-aware rules + import-direction enforcement
+pnpm format:check  # Prettier, also a CI job
+pnpm test          # Vitest, all ViewModel + service tests
+pnpm build         # tsc -b && vite build
+```
 
-A fifth oracle, `pnpm test:e2e`, drives the production bundle in a real Chromium (the `e2e/` suite: smoke + telemetry; also a CI job). You cannot watch it, but you can read its pass/fail. Run it when a change touches a `Dom*` service, boot wiring, or persistence.
+`pnpm verify` must be green before you commit. Can't get it green? Surface what you found and stop. Do not commit broken code and hope someone else fixes it.
+
+One more oracle sits outside `verify`: `pnpm test:e2e` drives the production bundle in a real Chromium (the `e2e/` suite: smoke + telemetry; also a CI job). You cannot watch it, but you can read its pass/fail. Run it when a change touches a `Dom*` service, boot wiring, or persistence, and add a step when it adds a user-visible journey. See [`.claude/skills/writing-e2e-journeys/SKILL.md`](./.claude/skills/writing-e2e-journeys/SKILL.md).
 
 ## Things you will be tempted to do, and shouldn't
 
@@ -42,7 +47,7 @@ A fifth oracle, `pnpm test:e2e`, drives the production bundle in a real Chromium
 
 - Write the test first or alongside the code. The test is your evidence of correctness.
 - Can't test a behaviour as a `*Store`? It is in the wrong layer. Move it.
-- When you finish a change, run all four commands and copy the relevant output into the PR description.
+- When you finish a change, run `pnpm verify` and copy the relevant output into the PR description.
 - For visual / CSS / layout changes, mark them explicitly as "requires human verification". Do not assert they look right.
 
 ## The feature loop
@@ -53,7 +58,7 @@ Adding a feature is almost always new files in `src/views/` plus one line in `sr
 2. Write the test alongside the code. Construct the class with fakes, call a method, assert. Can't test it as a class? Wrong layer.
 3. Register it in `src/app/di.ts`. The factory line IS the dependency graph. A bus subscriber needed at boot also gets an eager `resolve(...)` in `main.tsx`, above the publishers (INVARIANTS rule 20).
 4. Bind it: a view calls `useResolve(TOKEN_X)`; a store takes it as a constructor parameter.
-5. Run the four commands. Green is the bar.
+5. Run `pnpm verify`. Green is the bar.
 
 ## Building a new app from this template
 

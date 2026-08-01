@@ -17,7 +17,7 @@ Instrument, run, read. No browser, no server, no dashboard.
   What happened before what.
 
 Deciding: "did the put happen twice?" is a metric. "What fired between the keypress and the
-toast?" is the trace timeline. Needing telemetry *inside* a store method body means the design
+toast?" is the trace timeline. Needing telemetry _inside_ a store method body means the design
 is wrong: extract the effect behind a service and instrument the seam.
 
 One more option you already have: effect cardinality in a unit test needs no telemetry at all.
@@ -76,7 +76,9 @@ Real visitors get a disarmed page; an e2e test pins that.
 scrape under-counts (proven: that exact bug produced this rule). Every metric assertion polls:
 
 ```ts
-await expect.poll(() => scrapeMetrics(page)).toContain('local_data_ops_total{op="put",store="items"} 2\n');
+await expect
+  .poll(() => scrapeMetrics(page))
+  .toContain('local_data_ops_total{op="put",store="items"} 2\n');
 ```
 
 Anchor needles with the trailing newline (`'} 2'` also matches 20). And `pnpm lint` covers
@@ -112,5 +114,6 @@ time is a bug worth a `bus.zero_handlers` trace; `'quiet-ok'` means silence is l
 - Registry + catalog: `src/services/Metrics.ts`; contract in `src/services/Metrics.contract.test.ts`
 - Trace + sinks: `src/services/Trace.ts`; narrator: `src/services/BusNarrator.ts`
 - e2e helpers + fixture: `e2e/telemetry.ts`; the pattern in action: `e2e/telemetry.spec.ts`
+- Writing the journey a telemetry pin hangs off: [writing-e2e-journeys](../writing-e2e-journeys/SKILL.md)
 - Scenario timeline wiring: `src/app/app.scenario.test.ts`
 - The wider loop this feeds: `.claude/skills/agent-workflow/SKILL.md`

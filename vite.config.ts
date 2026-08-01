@@ -16,6 +16,12 @@ export default defineConfig({
     }),
     tailwindcss(),
   ],
+  // strictPort so a busy 5173 fails loudly. The default is to drift to 5174 and keep going, which
+  // leaves the debugger in .vscode/launch.json attached to a URL nothing is serving.
+  server: {
+    port: 5173,
+    strictPort: true,
+  },
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),

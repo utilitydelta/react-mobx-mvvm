@@ -12,14 +12,14 @@ Knowledge flows one direction: a View resolves its ViewModel with `useResolve(TO
 
 ## The three layers in this repo
 
-| Layer          | Folder                     | Examples                                                                 |
-| -------------- | -------------------------- | ------------------------------------------------------------------------ |
-| View           | `src/views/` (`*View.tsx`) | `AppView`, `TodoListsView`, `TodoItemView`                               |
-| ViewModel      | `src/views/` (`*Store.ts`) | `AppStore`, `TodoListsStore`, `TodoItemStore`                            |
-| Service        | `src/services/`            | `AppBus`, `Logger`, `Metrics`, `Trace`, `LocalData`, `DomNavigation`     |
-| Domain         | `src/domain/`              | `errors.ts` (tagged `DomainError` classes, `invariant`, `Result`)        |
-| Infrastructure | `src/infrastructure/`      | `EventBus`, `OrderedEventBus`, `container`, `useResolve`                 |
-| Composition    | `src/app/`                 | `di.ts`, `main.tsx`                                                      |
+| Layer          | Folder                     | Examples                                                             |
+| -------------- | -------------------------- | -------------------------------------------------------------------- |
+| View           | `src/views/` (`*View.tsx`) | `AppView`, `TodoListsView`, `TodoItemView`                           |
+| ViewModel      | `src/views/` (`*Store.ts`) | `AppStore`, `TodoListsStore`, `TodoItemStore`                        |
+| Service        | `src/services/`            | `AppBus`, `Logger`, `Metrics`, `Trace`, `LocalData`, `DomNavigation` |
+| Domain         | `src/domain/`              | `errors.ts` (tagged `DomainError` classes, `invariant`, `Result`)    |
+| Infrastructure | `src/infrastructure/`      | `EventBus`, `OrderedEventBus`, `container`, `useResolve`             |
+| Composition    | `src/app/`                 | `di.ts`, `main.tsx`                                                  |
 
 `infrastructure/` is the part you copy into a new repo unchanged. `services/` and `views/` are the app.
 
@@ -170,4 +170,4 @@ The one exception: mutations inside non-async callbacks that fire later, like a 
 
 ## Testing
 
-ViewModels are POCOs: tested by direct instantiation with mocked dependencies. Arrange / Act / Assert. No view, no DOM, no container, no render. Full prose in [.claude/skills/testing-viewmodel/SKILL.md](../.claude/skills/testing-viewmodel/SKILL.md). Every store in this repo ships with a `*.test.ts`; read those alongside the skill. The CI-run Playwright `e2e/` suite (smoke + telemetry specs) covers the real browser layer: production bundle boot, real `Dom*` wrappers, real IndexedDB.
+ViewModels are POCOs: tested by direct instantiation with mocked dependencies. Arrange / Act / Assert. No view, no DOM, no container, no render. Full prose in [.claude/skills/testing-viewmodel/SKILL.md](../.claude/skills/testing-viewmodel/SKILL.md). Every store in this repo ships with a `*.test.ts`; read those alongside the skill. The CI-run Playwright `e2e/` suite (smoke + telemetry specs) covers the real browser layer: production bundle boot, real `Dom*` wrappers, real IndexedDB. What earns a step there: [.claude/skills/writing-e2e-journeys/SKILL.md](../.claude/skills/writing-e2e-journeys/SKILL.md).

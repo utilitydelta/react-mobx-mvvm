@@ -72,7 +72,7 @@ This skill is for per-store unit tests. They build their own bus and fakes and n
 | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | Pure-data interface (`IClock`, `IIdGen`)                          | Plain object literal                                                                                                                     |
 | Has methods you want to assert call counts on                     | `vi.fn()`-backed object                                                                                                                  |
-| Small pure service (`AppBus`)                                     | Real instance (`new AppBus(new SilentLogger(), new NoopMetrics())`). The bus is small; mocking it is more work than constructing it.           |
+| Small pure service (`AppBus`)                                     | Real instance (`new AppBus(new SilentLogger(), new NoopMetrics())`). The bus is small; mocking it is more work than constructing it.     |
 | `ILogger`                                                         | `new SilentLogger()` from `@/services/Logger`. Use a real `new Logger()` with `setLevel('debug')` when you genuinely need to see output. |
 | Has DOM or platform side-effects (`DomNavigation`, `DomKeyboard`) | Plain object literal stub of the interface                                                                                               |
 | Transient locator                                                 | A plain object whose `resolve` hand-constructs the expected class                                                                        |
@@ -84,6 +84,27 @@ Reach for a mocking library only when you need call assertion. A plain object is
 - Async store methods are auto-wrapped as MobX flows (Babel transform). You can `await store.doIt()` and assert immediately afterwards; no `runInAction` needed.
 - For awaited bus events: subscribe in the test, publish via `bus.publishAndWait(...)`, await the returned promise. The handler will have run by the time the await resolves.
 - For thrown `DomainError` subclasses: `await expect(store.doIt()).rejects.toBeInstanceOf(ValidationError)`. Cleanest discrimination available, and it works exactly the way it reads.
+
+### Work the constructor started
+
+A store that loads at construction (`void this.hydrate()`) hands you no promise to await. Expose the
+in-flight state as an observable flag the view already needs, then poll it in the test:
+
+```ts
+async function waitForHydration(store: XStore): Promise<void> {
+  for (let i = 0; i < 50 && store.isHydrating; i++) {
+    await new Promise((r) => setTimeout(r, 0));
+  }
+  if (store.isHydrating) throw new Error('hydration did not finish');
+}
+```
+
+Three rules. The flag is real state the view binds to, not a test hook. The loop has a bound and
+throws when it runs out, so a store that never settles fails loudly instead of hanging. Fakes are
+instant, so the loop almost always exits on the first pass; the bound is there for the failure case.
+
+Do not reach for fake timers, and do not export the promise just for the test. See
+`src/views/TodoListsStore.test.ts`.
 
 ## When the test is hard
 
@@ -118,4 +139,4 @@ A hard test is the design talking back to you.
 - Singleton coordinating transients: `src/views/TodoListsStore.test.ts`
 - Cross-store choreography (integration): `src/app/app.scenario.test.ts`
 - Real graph resolution + deep-link boot (integration): `src/app/di.test.ts`
-- Real browser + real IndexedDB (e2e, CI): `e2e/smoke.spec.ts` and `e2e/telemetry.spec.ts`
+- Real browser + real IndexedDB (e2e, CI): `e2e/smoke.spec.ts` and `e2e/telemetry.spec.ts`; adding to that layer: [writing-e2e-journeys](../writing-e2e-journeys/SKILL.md)

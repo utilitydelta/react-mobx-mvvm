@@ -2,25 +2,51 @@
   "version": "0.2.0",
   "configurations": [
     {
+      // Vite dev serves sources at http://localhost:5173/src/..., so webRoot is the workspace
+      // root, not src/. No sourceMapPathOverrides needed: the URL path already mirrors disk.
       "name": "Debug app in Chrome",
       "type": "chrome",
       "request": "launch",
       "url": "http://localhost:5173",
-      "webRoot": "${workspaceFolder}/src",
-      "sourceMapPathOverrides": {
-        "webpack:///./src/*": "${workspaceFolder}/src/*",
-        "/src/*": "${workspaceFolder}/src/*"
-      },
+      "webRoot": "${workspaceFolder}",
       "preLaunchTask": "vite: dev"
     },
     {
+      "name": "Debug app in Edge",
+      "type": "msedge",
+      "request": "launch",
+      "url": "http://localhost:5173",
+      "webRoot": "${workspaceFolder}",
+      "preLaunchTask": "vite: dev"
+    },
+    {
+      // Needs the firefox-devtools.vscode-firefox-debug extension. Chrome and Edge are handled
+      // by the debugger built into VSCode; Firefox is not.
+      //
+      // tmpDir is load-bearing on Linux. The extension defaults the throwaway profile to
+      // os.tmpdir(), and snap-packaged Firefox gets a private /tmp, so it never sees the profile
+      // and the debug server never starts. Anywhere under $HOME works; the repo is convenient.
+      "name": "Debug app in Firefox",
+      "type": "firefox",
+      "request": "launch",
+      "url": "http://localhost:5173",
+      "webRoot": "${workspaceFolder}",
+      // The 5s default gives up before snap Firefox has opened its debug server (measured ~6s on
+      // a warm start), which surfaces as "connect ECONNREFUSED 127.0.0.1:6000".
+      "timeout": 30,
+      "tmpDir": "${workspaceFolder}/.firefox-debug",
+      "pathMappings": [{ "url": "http://localhost:5173/src", "path": "${workspaceFolder}/src" }],
+      "preLaunchTask": "vite: dev"
+    },
+    {
+      // --testTimeout=0 so a breakpoint does not blow the 5s default while you sit on it.
       "name": "Debug current test file",
       "type": "node",
       "request": "launch",
       "autoAttachChildProcesses": true,
       "skipFiles": ["<node_internals>/**", "**/node_modules/**"],
       "program": "${workspaceFolder}/node_modules/vitest/vitest.mjs",
-      "args": ["run", "${relativeFile}"],
+      "args": ["run", "--testTimeout=0", "${relativeFile}"],
       "smartStep": true,
       "console": "integratedTerminal"
     },
@@ -31,7 +57,7 @@
       "autoAttachChildProcesses": true,
       "skipFiles": ["<node_internals>/**", "**/node_modules/**"],
       "program": "${workspaceFolder}/node_modules/vitest/vitest.mjs",
-      "args": ["run"],
+      "args": ["run", "--testTimeout=0"],
       "smartStep": true,
       "console": "integratedTerminal"
     }

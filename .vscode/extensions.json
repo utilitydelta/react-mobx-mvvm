@@ -4,6 +4,8 @@
     "esbenp.prettier-vscode",
     "bradlc.vscode-tailwindcss",
     "vitest.explorer",
-    "EditorConfig.EditorConfig"
+    "EditorConfig.EditorConfig",
+    "firefox-devtools.vscode-firefox-debug",
+    "ms-playwright.playwright"
   ]
 }

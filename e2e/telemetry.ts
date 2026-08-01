@@ -30,14 +30,10 @@ export { expect };
  * scrape under-counts: always assert via `expect.poll(() => scrapeMetrics(page))`.
  */
 export function scrapeMetrics(page: Page): Promise<string> {
-  return page.evaluate(
-    () => (window as TelemetryWindow).__metrics?.render() ?? '(no __metrics)',
-  );
+  return page.evaluate(() => (window as TelemetryWindow).__metrics?.render() ?? '(no __metrics)');
 }
 
 /** The trace ring buffer, one line per event. Same optimism caveat as scrapeMetrics. */
 export function dumpTrace(page: Page): Promise<string> {
-  return page.evaluate(
-    () => (window as TelemetryWindow).__telemetry?.dump() ?? '(no __telemetry)',
-  );
+  return page.evaluate(() => (window as TelemetryWindow).__telemetry?.dump() ?? '(no __telemetry)');
 }

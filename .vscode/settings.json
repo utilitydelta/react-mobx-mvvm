@@ -18,7 +18,11 @@
     ["className=\\{?[\"'`]([^\"'`]*)[\"'`]\\}?", "([^\\s]+)"]
   ],
 
-  // Vitest — the official extension auto-discovers vitest.config.ts. No extra config needed here.
+  // Vitest — the official extension auto-discovers vitest.config.ts, but its debugger defaults to
+  // skipping only <node_internals>. makeAutoObservable puts two mobx frames between the test and
+  // your method, so without this F11 lands in mobx.cjs.development.js instead of the store.
+  // The launch.json configs already set the equivalent via skipFiles.
+  "vitest.debugExclude": ["<node_internals>/**", "**/node_modules/**"],
 
   "files.eol": "\n",
   "files.exclude": {

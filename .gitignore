@@ -146,5 +146,13 @@ vite.config.ts.timestamp-*
 test-results/
 playwright-report/
 
+# Firefox debug profiles (see .vscode/launch.json, tmpDir). Glob, not the exact name: a profile
+# dir is throwaway and gets suffixed when you keep two around. Must stay in sync with
+# .prettierignore and eslint.config.js, or an untracked profile fails `pnpm verify`.
+.firefox-debug*/
+
+# Working notes from the scout / implementation-loop skills
+session/
+
 # Local indexer artifacts
 .index.md

@@ -29,6 +29,13 @@
       "command": "pnpm lint",
       "problemMatcher": "$eslint-stylish"
     },
-    { "label": "pnpm test", "type": "shell", "command": "pnpm test" }
+    { "label": "pnpm test", "type": "shell", "command": "pnpm test" },
+    { "label": "pnpm test:e2e", "type": "shell", "command": "pnpm test:e2e" },
+    {
+      "label": "pnpm verify",
+      "type": "shell",
+      "command": "pnpm verify",
+      "group": { "kind": "build", "isDefault": true }
+    }
   ]
 }

@@ -48,7 +48,9 @@ test('add + toggle journey converges in metrics and narrates on the trace ring b
   await expect.poll(() => dumpTrace(page)).toContain('bus.TODO_PERSISTED');
 
   // Agents read the run, not the browser: leave the converged exposition on stdout.
-  console.log(`\n=== final metrics scrape (telemetry journey) ===\n${await scrapeMetrics(page)}\n===`);
+  console.log(
+    `\n=== final metrics scrape (telemetry journey) ===\n${await scrapeMetrics(page)}\n===`,
+  );
 });
 
 test('real visitors get a disarmed page: no telemetry surface without webdriver', async ({

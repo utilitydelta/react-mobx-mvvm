@@ -5,7 +5,10 @@ import reactRefresh from 'eslint-plugin-react-refresh';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['dist', 'node_modules', 'coverage'] },
+  // .firefox-debug* holds throwaway Firefox profiles from the debugger (.vscode/launch.json,
+  // tmpDir). Their prefs.js is not our code and lints as a wall of no-undef. session/ is skill
+  // working notes. Keep both in sync with .gitignore and .prettierignore.
+  { ignores: ['dist', 'node_modules', 'coverage', '.firefox-debug*', 'session'] },
 
   // Base + recommended rules
   js.configs.recommended,

@@ -74,17 +74,23 @@ function setup() {
 }
 
 describe('BusNarrator event coverage', () => {
-  it.each(cases)('subscribes to %s at construction (runtime proof of the exhaustive map)', (event) => {
-    const { bus } = setup();
-    expect(bus.handlerCount(event as keyof AppBusEvents)).toBe(1);
-  });
+  it.each(cases)(
+    'subscribes to %s at construction (runtime proof of the exhaustive map)',
+    (event) => {
+      const { bus } = setup();
+      expect(bus.handlerCount(event as keyof AppBusEvents)).toBe(1);
+    },
+  );
 
-  it.each(cases)('narrates %s with the exact published payload as fields', async (event, { fields, publish }) => {
-    const { bus, sink } = setup();
-    await publish(bus);
-    expect(sink.names()[0]).toBe(`bus.${event}`);
-    expect(sink.timeline[0].fields).toEqual(fields);
-  });
+  it.each(cases)(
+    'narrates %s with the exact published payload as fields',
+    async (event, { fields, publish }) => {
+      const { bus, sink } = setup();
+      await publish(bus);
+      expect(sink.names()[0]).toBe(`bus.${event}`);
+      expect(sink.timeline[0].fields).toEqual(fields);
+    },
+  );
 });
 
 describe('BusNarrator zero-handler visibility', () => {

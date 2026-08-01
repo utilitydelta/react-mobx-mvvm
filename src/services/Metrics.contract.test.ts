@@ -31,10 +31,13 @@ describe('MetricsRegistry describe rule', () => {
     ['histogram', (m, name) => m.histogram(name, 1)],
   ];
 
-  it.each(writes)('recording via %s to an undescribed name throws InvariantError', (_kind, write) => {
-    const r = newRegistry();
-    expect(() => write(r, 'not_in_catalog')).toThrowError(InvariantError);
-  });
+  it.each(writes)(
+    'recording via %s to an undescribed name throws InvariantError',
+    (_kind, write) => {
+      const r = newRegistry();
+      expect(() => write(r, 'not_in_catalog')).toThrowError(InvariantError);
+    },
+  );
 
   it.each(writes)('recording via %s to a described name does not throw', (kind, write) => {
     const r = newRegistry();

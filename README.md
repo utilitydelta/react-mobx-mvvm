@@ -65,7 +65,10 @@ And the failure path is a real test, not a hope:
 
 ```ts
 it('toggleDone rolls back when persistence throws ServerError', async () => {
-  const store = new TodoItemStore(new AppBus(new SilentLogger(), new NoopMetrics()), new FailingLocalData());
+  const store = new TodoItemStore(
+    new AppBus(new SilentLogger(), new NoopMetrics()),
+    new FailingLocalData(),
+  );
   store.init('list-1', 'item-1', 'Buy milk', false);
   await store.toggleDone();
   expect(store.done).toBe(false);
@@ -85,13 +88,12 @@ The killer, and the one this repo cares about most: none of it is testable witho
 
 ## Built for agents
 
-An LLM agent cannot click a button and watch what happened. Here it does not need to: every behaviour lives in a store it can instantiate, drive, and assert on, and the verification surface is five commands it can run and read.
+An LLM agent cannot click a button and watch what happened. Here it does not need to: every behaviour lives in a store it can instantiate, drive, and assert on, and the verification surface is two commands it can run and read.
 
 ```bash
-pnpm typecheck   # tsc, strict
-pnpm lint        # type-aware rules + machine-checked import direction
-pnpm test        # Vitest: every store, plus a full-graph boot + choreography test
-pnpm build       # production bundle
+pnpm verify      # typecheck (strict), lint (type-aware + machine-checked import direction),
+                 # format, Vitest (every store plus a full-graph boot + choreography test),
+                 # production build. Stops at the first red.
 pnpm test:e2e    # Playwright smoke vs the real bundle in real Chromium, CI-run
 ```
 

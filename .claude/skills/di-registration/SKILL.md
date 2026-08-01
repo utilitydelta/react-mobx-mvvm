@@ -15,7 +15,10 @@ Full prose: [docs/architecture.md](../../../docs/architecture.md) (DI section). 
 // src/app/di.ts
 registerSingleton(TOKEN_ILogger, () => new Logger());
 registerSingleton(TOKEN_IAppBus, (r) => new AppBus(r(TOKEN_ILogger), r(TOKEN_IMetrics)));
-registerSingleton(TOKEN_ILocalData, (r) => new LocalData(r(TOKEN_IClock), r(TOKEN_ILogger), r(TOKEN_IMetrics)));
+registerSingleton(
+  TOKEN_ILocalData,
+  (r) => new LocalData(r(TOKEN_IClock), r(TOKEN_ILogger), r(TOKEN_IMetrics)),
+);
 registerTransient(
   TOKEN_TodoItemStore,
   (r) => new TodoItemStore(r(TOKEN_IAppBus), r(TOKEN_ILocalData)),
