@@ -21,7 +21,7 @@ Expect multi-week ramp-up per new hire. Internal docs (`INVARIANTS.md`, this fol
 
 ### 2. MobX is unfashionable in 2026
 
-The state-library mindshare has gone to Zustand, Jotai, TanStack Query, Redux Toolkit, and signal libraries (Legend State, Preact Signals). None are class-based. None compose with constructor injection cleanly. MobX is still actively maintained (6.15.x) and `makeAutoObservable` is still the recommended API, but you will not find a recent talk circuit or a steady stream of blog posts. You are on your own, plus this repo.
+The state-library mindshare has gone to Zustand, Jotai, TanStack Query, Redux Toolkit, and signal libraries (Legend State, Preact Signals). None are class-based. None compose with constructor injection cleanly. MobX is still actively maintained (7.0.x, a major that landed proxy-only observables and named exports in place of the `observable.ref` / `action.bound` namespaces) and `makeAutoObservable` is still the recommended API, but you will not find a recent talk circuit or a steady stream of blog posts. You are on your own, plus this repo.
 
 ### 3. Server-side rendering and React Server Components are out of scope
 
@@ -61,19 +61,23 @@ This is not unique to this stack. Any class-based store with a module-global reg
 - **Devtools.** MobX devtools exist; they are not in the league of React Devtools + Redux Devtools time-travel.
 - **Third-party React libraries** that come with their own hooks-based state often clash with `observer()`-driven re-renders. Wrap them carefully or do not use them.
 
-### 8. `@vitejs/plugin-react@5.x` is a load-bearing pin
+### 8. One Babel transform is load-bearing, and it fails silently
 
-The dev/prod build pipeline runs one Babel plugin: `@babel/plugin-transform-async-to-generator` with `{ module: 'mobx', method: 'flow' }`. That transform rewrites every `async` store method as a MobX `flow`, which makes post-`await` mutations tracked-as-actions automatically (INVARIANTS rule 14). Without it, every post-`await` mutation needs an explicit `runInAction(...)` wrapper. Multiply by every async method and it becomes the bug class that ships silently in tests and breaks subtly in production.
+The dev/prod build pipeline runs one Babel plugin: `@babel/plugin-transform-async-to-generator` with `{ module: 'mobx', method: 'flow' }`. That transform rewrites every `async` store method as a MobX `flow`, which makes post-`await` mutations tracked-as-actions automatically (INVARIANTS rule 14). Without it, every post-`await` mutation needs an explicit `runInAction(...)` wrapper. Multiply by every async method and it becomes a real bug class.
 
-We need a Vite React plugin that runs custom Babel plugins. `@vitejs/plugin-react@6.x` dropped the `babel` option in favour of an oxc-based Fast Refresh pipeline. We pinned `@vitejs/plugin-react ^5.2.0` because v5 is the last version with the `babel` hook.
+The dangerous part is how it fails. MobX defaults to `enforceActions: 'observed'`, and a store test observes nothing, so an untracked post-`await` mutation still applies, still passes its assertions, and never warns. Lose the transform and the suite stays green while production quietly loses action batching, letting observers see intermediate state. `pnpm typecheck`, `pnpm lint`, and `pnpm build` are all blind to it too.
 
-This is the new toolchain wager, replacing the old decorator-pipeline wager. It is smaller (one plugin, one version pin), well-understood, and explicit. The exit paths if v5 EOLs:
+So the transform gets its own oracle: `src/app/asyncFlow.contract.test.ts` calls a real store method and asserts the return value is MobX's cancellable promise rather than a bare one. Delete the plugin from `vite.config.ts` and that test goes red immediately. Do not rewrite it to check `isFlow(store.method)`: when a method body references `this`, Babel emits a plain wrapper that calls `flow()` internally, so `isFlow` reads false even though the transform ran correctly.
 
-1. **Move the transform to a separate Vite plugin.** `vite-plugin-babel` or a 30-line custom plugin that runs Babel on `.ts` files before plugin-react sees them. Keeps the architecture intact.
-2. **Port to SWC.** Write or find an SWC plugin equivalent of the Babel async-to-flow transform.
-3. **Drop the transform.** Add `runInAction(...)` wrappers around every post-`await` mutation across every store. Mechanical, noisy, ~3-5 wrappers per async method. Doable but ugly.
+The transform used to ride on `@vitejs/plugin-react`'s `babel` option, which pinned us to v5.x. Plugin-react 6 dropped Babel entirely (Oxc handles Fast Refresh now), so it runs as a standalone `@rolldown/plugin-babel` plugin instead. No pin, and the config is arguably clearer for it. If that plugin goes away, the exit paths are the same shape as before: another Babel-running Vite plugin, an SWC equivalent, or drop the transform and add `runInAction(...)` everywhere. The last one is mechanical, noisy, and ugly.
 
-`vitest.config.ts` uses `mergeConfig(viteConfig, ...)` so the test environment runs the same Babel pipeline, which means tests and production agree about whether `runInAction` is needed. Don't break that merge.
+`vitest.config.ts` uses `mergeConfig(viteConfig, ...)` so the test environment runs the same Babel pipeline, which means tests and production agree about whether `runInAction` is needed. Don't break that merge. And note the guard test runs through Vitest, so it proves the test pipeline only. When you touch build config, check the production bundle too: `grep -c 'function\*' dist/assets/*.js` should be non-zero.
+
+### 9. TypeScript 7 is blocked on typescript-eslint
+
+TypeScript 7.0 is out (the native Go port) and this repo does not use it. `typescript-eslint` throws on TS 7.0 outright, and this repo's lint is type-aware: it is what enforces the import-direction rule behind INVARIANTS rule 1. Trading that away for a faster `tsc` is a bad deal.
+
+Pinned to `typescript@^6` until [typescript-eslint#10940](https://github.com/typescript-eslint/typescript-eslint/issues/10940) lands TS >=7.1 support. Running TS 6 side-by-side purely to feed the linter is possible and not worth the complexity yet. Retry the bump when that issue closes.
 
 ## What this repo USED to trade off, and doesn't anymore
 

@@ -144,7 +144,9 @@ This is the boring answer that scales. A ~40-line `Dom*` service is more testabl
 
 ## Async without ceremony
 
-Async store methods are auto-wrapped as MobX flows by a Babel transform (`@babel/plugin-transform-async-to-generator` with `module: "mobx", method: "flow"`, configured in `vite.config.ts`). Mutations after an `await` inside an async store method are already tracked as actions. You almost never need `runInAction`.
+Async store methods are auto-wrapped as MobX flows by a Babel transform (`@babel/plugin-transform-async-to-generator` with `module: "mobx", method: "flow"`, run via `@rolldown/plugin-babel` in `vite.config.ts`). Mutations after an `await` inside an async store method are already tracked as actions. You almost never need `runInAction`.
+
+That transform is load-bearing and fails silently, so `src/app/asyncFlow.contract.test.ts` guards it. See trade-offs §8 for why a green suite otherwise proves nothing here.
 
 The one exception: mutations inside non-async callbacks that fire later, like a `setInterval` body or a raw event listener wired without the bus. `ToastStore.onToastRequested` has the canonical case (cleanup `setTimeout`).
 

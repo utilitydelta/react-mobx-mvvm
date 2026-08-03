@@ -1,18 +1,20 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import babel from '@rolldown/plugin-babel';
 import tailwindcss from '@tailwindcss/vite';
 import { fileURLToPath, URL } from 'node:url';
 
 // @babel/plugin-transform-async-to-generator with module="mobx", method="flow" rewrites async
 // store methods as MobX flows. Post-await mutations are tracked automatically. INVARIANTS rule 14.
+//
+// It runs as a standalone plugin, not through react()'s `babel` option: plugin-react 6 dropped
+// Babel entirely (Oxc handles Fast Refresh now) and points at @rolldown/plugin-babel instead.
+// src/app/asyncFlow.contract.test.ts is the guard that this transform is actually applied.
 export default defineConfig({
   plugins: [
-    react({
-      babel: {
-        plugins: [
-          ['@babel/plugin-transform-async-to-generator', { module: 'mobx', method: 'flow' }],
-        ],
-      },
+    react(),
+    babel({
+      plugins: [['@babel/plugin-transform-async-to-generator', { module: 'mobx', method: 'flow' }]],
     }),
     tailwindcss(),
   ],

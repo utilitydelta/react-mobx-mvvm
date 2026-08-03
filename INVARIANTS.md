@@ -199,7 +199,7 @@ You still need `runInAction` for mutations inside a non-async callback that fire
 Forbidden:
 
 - Sprinkling `runInAction` everywhere "just in case". Signals "I do not understand the rule" and adds noise.
-- Removing the babel plugin without rewriting every async store method to use `runInAction` after every `await`. The plugin is load-bearing.
+- Removing the babel plugin without rewriting every async store method to use `runInAction` after every `await`. The plugin is load-bearing, and it fails silently: nothing else in `pnpm verify` notices. `src/app/asyncFlow.contract.test.ts` is the guard that it ran. Keep it green.
 
 ## 15. Honest scope
 

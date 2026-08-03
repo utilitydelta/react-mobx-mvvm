@@ -54,12 +54,8 @@ Two decisions behind this, so you do not relitigate them:
 
 ```ts
 const ordered = new OrderedEventBus<MyEvents>();
-ordered.publish('A', {
-  /* ... */
-});
-ordered.publish('B', {
-  /* ... */
-});
+ordered.publish('A', {/* ... */});
+ordered.publish('B', {/* ... */});
 // A's handlers complete entirely before B's handlers start. Guaranteed.
 ```
 

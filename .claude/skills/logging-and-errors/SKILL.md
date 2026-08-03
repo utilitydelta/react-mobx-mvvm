@@ -63,9 +63,7 @@ The store appends optimistically, awaits persistence, and on a matched failure r
 ```ts
 try {
   await this.localData.put('items', itemId, item.toPlain());
-  await this.bus.todoPersisted({
-    /* ... */
-  });
+  await this.bus.todoPersisted({/* ... */});
   this.bus.toast('success', 'Added');
 } catch (cause) {
   this._items = this._items.filter((i) => i.id !== itemId); // roll back
@@ -92,9 +90,7 @@ Use the boundary for _unexpected_ render errors only. Anything you can anticipat
 
 ```ts
 try {
-  await this.bus.todoPersisted({
-    /* ... */
-  });
+  await this.bus.todoPersisted({/* ... */});
 } catch (err) {
   this.logger.error('Persisted handler threw', err);
   this.bus.toast('error', 'Save failed');
