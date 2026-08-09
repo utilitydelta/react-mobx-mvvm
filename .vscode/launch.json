@@ -4,11 +4,16 @@
     {
       // Vite dev serves sources at http://localhost:5173/src/..., so webRoot is the workspace
       // root, not src/. No sourceMapPathOverrides needed: the URL path already mirrors disk.
+      // skipFiles matters as much here as in the test configs. Vite pre-bundles mobx to
+      // node_modules/.vite/deps/mobx.js, and makeAutoObservable turns every store field into an
+      // accessor, so a plain F11 over `this.someObservable` lands in
+      // getCachedObservablePropDescriptor instead of your own next line.
       "name": "Debug app in Chrome",
       "type": "chrome",
       "request": "launch",
       "url": "http://localhost:5173",
       "webRoot": "${workspaceFolder}",
+      "skipFiles": ["<node_internals>/**", "**/node_modules/**"],
       "preLaunchTask": "vite: dev"
     },
     {
@@ -17,6 +22,7 @@
       "request": "launch",
       "url": "http://localhost:5173",
       "webRoot": "${workspaceFolder}",
+      "skipFiles": ["<node_internals>/**", "**/node_modules/**"],
       "preLaunchTask": "vite: dev"
     },
     {
@@ -36,6 +42,7 @@
       "timeout": 30,
       "tmpDir": "${workspaceFolder}/.firefox-debug",
       "pathMappings": [{ "url": "http://localhost:5173/src", "path": "${workspaceFolder}/src" }],
+      "skipFiles": ["<node_internals>/**", "**/node_modules/**"],
       "preLaunchTask": "vite: dev"
     },
     {
