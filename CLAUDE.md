@@ -48,6 +48,7 @@ One more oracle sits outside `verify`: `pnpm test:e2e` drives the production bun
 - Write the test first or alongside the code. The test is your evidence of correctness.
 - Can't test a behaviour as a `*Store`? It is in the wrong layer. Move it.
 - When you finish a change, run `pnpm verify` and copy the relevant output into the PR description.
+- After a build-out, do a refactor pass: pull grown data transformations out of stores into stateless services of honest functions. See [`.claude/skills/refactoring-to-services/SKILL.md`](./.claude/skills/refactoring-to-services/SKILL.md).
 - For visual / CSS / layout changes, mark them explicitly as "requires human verification". Do not assert they look right.
 
 ## The feature loop

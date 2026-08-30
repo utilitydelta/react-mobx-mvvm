@@ -280,7 +280,7 @@ A `*Store` reads like a class of fields, getters, and methods. A `*View` reads l
 
 Concretely:
 
-- A store of ~150 lines is large. ~300 is a problem. Split it or move work into a service.
+- A store of ~150 lines is large. ~300 is a problem. Split it or move work into a service. The move recipe, and the balance that stops it becoming confetti, is [.claude/skills/refactoring-to-services/SKILL.md](./.claude/skills/refactoring-to-services/SKILL.md).
 - A view of ~30 lines is normal. ~80 is a problem. It has logic that belongs in the store.
 - A method on a store reads top-to-bottom. No nested helper closures that mutate observables. If a method needs a helper, the helper is a private method on the same class.
 - No annotation-per-property ceremony. `@observable` on every field, `@computed` on every getter, an `OnPropertyChanged("Foo")` call after every set: that was the C# MVVM nightmare and it is exactly what this whole architecture avoids. `makeAutoObservable(this)` does the work; do not add ceremony back.

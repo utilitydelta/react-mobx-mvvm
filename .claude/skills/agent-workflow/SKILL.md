@@ -160,6 +160,7 @@ One other case, and it is not about your change at all: `pnpm test:e2e` failing 
 - [ ] If the change touches a `Dom*` service, boot wiring, or persistence: `pnpm test:e2e` green (locally or in CI).
 - [ ] If any of the change is visual / DOM / browser-only, it is explicitly flagged for human review.
 - [ ] No `console.log`, no `// TODO test this later`, no `catch (e) {}`.
+- [ ] No store left bloated: data transformations that grew during the change are extracted to stateless services ([refactoring-to-services](../refactoring-to-services/SKILL.md), INVARIANTS rule 19).
 - [ ] The PR / summary pastes the relevant test output, not paraphrases.
 
 Can't tick every box? You are not done. Say so.

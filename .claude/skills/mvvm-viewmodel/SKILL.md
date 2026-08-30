@@ -100,6 +100,10 @@ Three sections, in this order: fields (private), getters (public), methods (publ
 7. **Transient:** register with `registerTransient`. The parent takes a factory function (`() => SomeStore`) and calls `init(...)` after constructing.
 8. Write a test in `src/views/<Area>Store.test.ts`. Construct directly, mock services, assert on getters. **This is your only verification surface as an agent.** If the test passes, the behaviour works. If you cannot test it, it's in the wrong layer.
 
+## When the store grows
+
+Stores accrete during a build-out; that is normal, not a failure. But a method body that goes whole stretches without touching `this` is data transformation squatting in a stateful class. Pull it into a stateless service of honest functions: [refactoring-to-services](../refactoring-to-services/SKILL.md). INVARIANTS rule 19 gives the line-count alarm; that skill gives the recipe and the balance.
+
 ## Singleton vs transient: decide deterministically
 
 - **Singleton.** Exactly one of this thing in the whole app. Theme, the lists collection, the toast queue. This is the default.
