@@ -23,10 +23,8 @@ export type AppBusEvents = {
   };
 };
 
-// Whether a runtime publish with zero subscribers is a bug. 'required' events must have a live
-// handler at boot (assertBootSubscribers) and earn a bus.zero_handlers trace if ever published
-// unheard; 'quiet-ok' events legitimately tolerate silence (theme applies via DomTheme). The
-// compiler owns the list: a new event fails typecheck until it is classified here.
+// Every event must be classified. 'required': a publish nobody hears is a bug (boot check and
+// bus.zero_handlers). 'quiet-ok': silence is fine.
 export const BUS_SUBSCRIBER_POLICY = {
   TOAST_REQUESTED: 'required',
   THEME_CHANGED: 'quiet-ok',
@@ -48,6 +46,9 @@ export interface IAppBus {
 }
 
 export const TOKEN_IAppBus = token<IAppBus>('IAppBus');
+
+// Concrete token for the composition root only: boot wiring needs handlerCount, which IAppBus hides.
+export const TOKEN_AppBus = token<AppBus>('AppBus');
 
 export class AppBus implements IAppBus {
   private bus: EventBus<AppBusEvents>;
@@ -95,8 +96,6 @@ export class AppBus implements IAppBus {
     return this.bus.subscribe(event, handler);
   }
 
-  // Introspection for boot wiring and tests only. Kept off IAppBus so injected stores can't branch
-  // on how many others are listening.
   handlerCount<K extends keyof AppBusEvents>(event: K): number {
     return this.bus.handlerCount(event);
   }

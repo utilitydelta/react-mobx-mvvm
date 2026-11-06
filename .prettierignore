@@ -6,3 +6,5 @@ pnpm-lock.yaml
 # Keep in sync with .gitignore and eslint.config.js.
 .firefox-debug*
 session
+.stryker-tmp
+reports

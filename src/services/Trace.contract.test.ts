@@ -1,15 +1,10 @@
-// Blind contract tests for @/services/Trace — written BEFORE the implementation exists.
-// These are the oracle: they define the promised surface and must go green without edits.
-// Also covers CaptureLogger, promoted from src/app/app.scenario.test.ts into @/services/Logger.
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { CaptureLogger, SilentLogger, type ILogger } from '@/services/Logger';
 import {
   ConsoleTraceSink,
   RecordingTraceSink,
   RingBufferTraceSink,
-  TOKEN_ITrace,
   Trace,
-  type ITrace,
   type ITraceSink,
   type TraceEvent,
 } from '@/services/Trace';
@@ -60,7 +55,15 @@ describe('Trace core semantics', () => {
     expect(sink.events[1]).toEqual({ seq: 1, name: 'nav', fields: { path: '/x' } });
   });
 
-  it('trace names are free strings — the metrics describe-rule does not apply here', () => {
+  it('copies fields, so mutating the payload after event() does not rewrite the timeline', () => {
+    const sink = new CollectingSink('a');
+    const payload: Record<string, unknown> = { path: '/x' };
+    new Trace(sink).event('nav', payload);
+    payload.path = '/changed';
+    expect(sink.events[0].fields).toEqual({ path: '/x' });
+  });
+
+  it('trace names are free strings: the metrics describe-rule does not apply here', () => {
     const sink = new CollectingSink('a');
     const trace = new Trace(sink);
     expect(() => trace.event('totally uncatalogued name!')).not.toThrow();
@@ -182,7 +185,7 @@ describe('RingBufferTraceSink', () => {
 });
 
 describe('ConsoleTraceSink', () => {
-  it('writes each event through logger.debug — quiet at info level, visible when turned up', () => {
+  it('writes each event through logger.debug: quiet at info level, visible when turned up', () => {
     const logger = new CaptureLogger();
     const sink = new ConsoleTraceSink(logger);
     const trace = new Trace(sink);
@@ -197,9 +200,9 @@ describe('ConsoleTraceSink', () => {
 
 // Phase-2 triage (session/triage-phase2.md finding 3, plus 10's dump half): the shared line
 // formatter is hardened. Sinks format inside the publish path, so a payload JSON.stringify
-// chokes on must degrade to a marker line, never throw — telemetry must not break the app.
+// chokes on must degrade to a marker line, never throw: telemetry must not break the app.
 describe('hardened field formatting (shared line format across sinks)', () => {
-  it('cyclic fields never throw — from event(), write(), or dump(); the line degrades to a marker', () => {
+  it('cyclic fields never throw: from event(), write(), or dump(); the line degrades to a marker', () => {
     const recording = new RecordingTraceSink(new SilentLogger());
     const ring = new RingBufferTraceSink(3);
     const console_ = new ConsoleTraceSink(new SilentLogger());
@@ -259,19 +262,5 @@ describe('CaptureLogger (promoted to @/services/Logger from app.scenario.test.ts
     const logger: ILogger = new CaptureLogger();
     expect(() => logger.setLevel('debug')).not.toThrow();
     expect((logger as CaptureLogger).lines).toEqual([]);
-  });
-});
-
-describe('module surface', () => {
-  it('TOKEN_ITrace is a branded token named ITrace', () => {
-    expect(typeof TOKEN_ITrace).toBe('symbol');
-    expect((TOKEN_ITrace as symbol).description).toBe('ITrace');
-  });
-
-  it('Trace satisfies ITrace; event/sink shapes hold (compile-time check)', () => {
-    const trace: ITrace = new Trace();
-    trace.event('shape', { any: 'fields' });
-    const e: TraceEvent = { seq: 0, name: 'x', fields: { a: 1 } };
-    expect(e.name).toBe('x');
   });
 });

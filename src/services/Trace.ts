@@ -11,12 +11,14 @@ export interface ITraceSink {
   write(event: TraceEvent): void;
 }
 
-// Trace names are free strings, unlike metric names: a trace line is narrative, not a series.
 export interface ITrace {
   event(name: string, fields?: Record<string, unknown>): void;
 }
 
 export const TOKEN_ITrace = token<ITrace>('ITrace');
+
+// Concrete token for the composition root only (main.tsx adds sinks).
+export const TOKEN_Trace = token<Trace>('Trace');
 
 export class Trace implements ITrace {
   private sinks: ITraceSink[];
@@ -27,20 +29,16 @@ export class Trace implements ITrace {
   }
 
   event(name: string, fields: Record<string, unknown> = {}): void {
-    const event: TraceEvent = { seq: this.seq++, name, fields };
+    const event: TraceEvent = { seq: this.seq++, name, fields: { ...fields } };
     for (const sink of this.sinks) sink.write(event);
   }
 
-  // Off ITrace, like AppBus.handlerCount: only the composition root wires sinks (main.tsx arms
-  // the ring buffer at boot). Injected consumers can emit, never re-plumb.
   addSink(sink: ITraceSink): void {
     this.sinks.push(sink);
   }
 }
 
-// Hardened: a sink formats inside the publish path (narrator -> trace -> sink), so a payload
-// JSON.stringify chokes on must degrade to a marker line, never throw. A throw here would
-// reject publishAndWait and roll back app state — telemetry breaking the app it observes.
+// Never throws: sinks run inside bus publishes, and telemetry must not break the app.
 function formatLine(event: TraceEvent): string {
   let fields: string;
   try {
@@ -55,10 +53,7 @@ function formatLine(event: TraceEvent): string {
   return `${event.seq} ${event.name} ${fields}`;
 }
 
-/**
- * Test sink: a typed timeline for assertions, plus one logger.info line per event so a red
- * Vitest run dumps the whole story. Green runs stay quiet.
- */
+/** Test sink: typed timeline for assertions, logged so a red run prints it. */
 export class RecordingTraceSink implements ITraceSink {
   readonly timeline: TraceEvent[] = [];
 
@@ -98,7 +93,7 @@ export class RingBufferTraceSink implements ITraceSink {
   }
 }
 
-/** Browser sink: rides the logger so loglevel's knob applies. Quiet at dev's info level. */
+/** Browser sink: logs at debug, so quiet at dev's info level. */
 export class ConsoleTraceSink implements ITraceSink {
   constructor(private logger: ILogger) {}
 

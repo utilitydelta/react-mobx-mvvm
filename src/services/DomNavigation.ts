@@ -3,10 +3,10 @@ import { type IAppBus } from './AppBus';
 import { type ILogger } from './Logger';
 
 export interface IDomNavigation {
-  replace(path: string): void;
   push(path: string): void;
   get path(): string;
   start(): void;
+  reload(): void;
 }
 
 export const TOKEN_IDomNavigation = token<IDomNavigation>('IDomNavigation');
@@ -29,19 +29,44 @@ export class DomNavigation implements IDomNavigation {
     this.bus.urlChanged(this.path);
   }
 
-  replace(path: string): void {
-    this.logger.debug('nav.replace', path);
-    history.replaceState(null, '', path);
-    this.bus.urlChanged(path);
-  }
-
   push(path: string): void {
     this.logger.debug('nav.push', path);
     history.pushState(null, '', path);
     this.bus.urlChanged(path);
   }
 
+  reload(): void {
+    window.location.reload();
+  }
+
   get path(): string {
     return window.location.pathname + window.location.search;
+  }
+}
+
+/** Test fake: the URL is a field. Publishes URL_CHANGED exactly where the real one does. */
+export class InMemoryDomNavigation implements IDomNavigation {
+  private started = false;
+
+  constructor(
+    private bus: IAppBus,
+    private _path = '/',
+  ) {}
+
+  start(): void {
+    if (this.started) return;
+    this.started = true;
+    this.bus.urlChanged(this._path);
+  }
+
+  push(path: string): void {
+    this._path = path;
+    this.bus.urlChanged(path);
+  }
+
+  reload(): void {}
+
+  get path(): string {
+    return this._path;
   }
 }

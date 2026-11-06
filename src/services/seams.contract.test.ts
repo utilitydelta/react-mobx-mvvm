@@ -1,7 +1,4 @@
-// Blind contract tests for the metrics seams — AppBus and the real LocalData gain an
-// IMetrics constructor parameter. Written BEFORE the instrumentation exists.
-// fake-indexeddb stubs the platform API so the REAL LocalData wrapper can run (same
-// pattern as src/app/di.test.ts). The in-memory/failing fakes stay uninstrumented.
+// fake-indexeddb lets the real LocalData run, so its instrumentation is what gets measured.
 import 'fake-indexeddb/auto';
 
 import { beforeEach, describe, expect, it } from 'vitest';

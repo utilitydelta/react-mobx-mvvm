@@ -1,27 +1,8 @@
 import { observer } from 'mobx-react-lite';
-import { useState } from 'react';
 import type { TodoListStore } from './TodoListStore';
 import { TodoItemView } from './TodoItemView';
-import { ValidationError } from '@/domain/errors';
 
 export const TodoListView = observer(function TodoListView({ list }: { list: TodoListStore }) {
-  const [draft, setDraft] = useState('');
-  const [fieldError, setFieldError] = useState<string | null>(null);
-
-  const submit = async () => {
-    setFieldError(null);
-    try {
-      await list.addItem(draft);
-      setDraft('');
-    } catch (cause) {
-      if (cause instanceof ValidationError) {
-        setFieldError(cause.message);
-        return;
-      }
-      throw cause;
-    }
-  };
-
   return (
     <section className="flex flex-1 flex-col">
       <header className="flex items-baseline justify-between border-b border-slate-200 pb-2 dark:border-slate-800">
@@ -31,7 +12,7 @@ export const TodoListView = observer(function TodoListView({ list }: { list: Tod
 
       <ul className="flex-1 divide-y divide-slate-100 py-2 dark:divide-slate-800">
         {list.items.map((item) => (
-          <TodoItemView key={item.id} item={item} />
+          <TodoItemView key={item.id} item={item} onRemove={list.removeItem} />
         ))}
       </ul>
 
@@ -39,20 +20,17 @@ export const TodoListView = observer(function TodoListView({ list }: { list: Tod
         className="mt-3 flex flex-col gap-1"
         onSubmit={(e) => {
           e.preventDefault();
-          void submit();
+          void list.submitDraft();
         }}
       >
         <div className="flex gap-2">
           <input
-            value={draft}
-            onChange={(e) => {
-              setDraft(e.target.value);
-              if (fieldError) setFieldError(null);
-            }}
+            value={list.draft}
+            onChange={(e) => list.setDraft(e.target.value)}
             placeholder="Add an item…"
-            aria-invalid={fieldError !== null}
+            aria-invalid={list.fieldError !== undefined}
             className={`flex-1 rounded border px-3 py-1.5 text-sm dark:bg-slate-800 ${
-              fieldError
+              list.fieldError
                 ? 'border-rose-400 dark:border-rose-500'
                 : 'border-slate-300 dark:border-slate-700'
             }`}
@@ -64,7 +42,9 @@ export const TodoListView = observer(function TodoListView({ list }: { list: Tod
             Add
           </button>
         </div>
-        {fieldError && <p className="text-xs text-rose-600 dark:text-rose-400">{fieldError}</p>}
+        {list.fieldError && (
+          <p className="text-xs text-rose-600 dark:text-rose-400">{list.fieldError}</p>
+        )}
       </form>
     </section>
   );

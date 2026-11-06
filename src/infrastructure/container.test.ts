@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { registerSingleton, registerTransient, reset, resolve, token } from './container';
+import {
+  registerSingleton,
+  registerTransient,
+  reset,
+  resolve,
+  resolveSingleton,
+  token,
+} from './container';
 
 afterEach(() => reset());
 
@@ -39,5 +46,14 @@ describe('container', () => {
   it('throws on missing registration', () => {
     const T = token<unknown>('missing');
     expect(() => resolve(T)).toThrow(/No registration/);
+  });
+
+  it('resolveSingleton returns the cached singleton and refuses a transient', () => {
+    const S = token<{ n: number }>('S');
+    const T = token<{ n: number }>('T');
+    registerSingleton(S, () => ({ n: 1 }));
+    registerTransient(T, () => ({ n: 2 }));
+    expect(resolveSingleton(S)).toBe(resolveSingleton(S));
+    expect(() => resolveSingleton(T)).toThrow(/transient/);
   });
 });

@@ -1,6 +1,6 @@
 import { type IDBPDatabase, openDB } from 'idb';
 import { token } from '@/infrastructure/container';
-import { ServerError } from '@/domain/errors';
+import { InvariantError, ServerError } from '@/domain/errors';
 import { type IClock } from './Clock';
 import { type ILogger } from './Logger';
 import { type IMetrics } from './Metrics';
@@ -21,7 +21,6 @@ const STORES = ['lists', 'items'] as const;
 export class LocalData implements ILocalData {
   private readonly dbPromise: Promise<IDBPDatabase>;
   private readonly latencyMs = 220;
-  private readonly failureRate = 0.0;
 
   constructor(
     private clock: IClock,
@@ -65,8 +64,6 @@ export class LocalData implements ILocalData {
     });
   }
 
-  // The seam is the whole op: counted on entry, latency measured off the injected clock. The
-  // in-memory and failing fakes stay uninstrumented by design.
   private async timed<T>(op: string, store: string, fn: () => Promise<T>): Promise<T> {
     this.metrics.counter('local_data_ops_total', { op, store });
     const start = this.clock.now();
@@ -83,14 +80,10 @@ export class LocalData implements ILocalData {
   private async simulate(label: string): Promise<void> {
     this.logger.debug('LocalData', label);
     await this.clock.delay(this.latencyMs);
-    if (Math.random() < this.failureRate) {
-      this.logger.warn('LocalData simulated failure', label);
-      throw new ServerError(`"${label}" failed`);
-    }
   }
 }
 
-/** Test fake: every write rejects with ServerError, reads return empty. Exercises rollback paths. */
+/** Test fake: every write rejects with ServerError, reads return empty. */
 export class FailingLocalData implements ILocalData {
   async get<T>(): Promise<T | undefined> {
     return undefined;
@@ -135,5 +128,47 @@ export class InMemoryLocalData implements ILocalData {
 
   async all<T>(store: string): Promise<T[]> {
     return [...this.bucket(store).values()] as T[];
+  }
+}
+
+/** Test fake: each op waits until release() (or release(true) to fail it), in issue order. */
+export class GatedLocalData implements ILocalData {
+  private queue: Array<{ run: (fail: boolean) => void }> = [];
+  constructor(private inner = new InMemoryLocalData()) {}
+
+  private gate<T>(op: () => Promise<T>): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      this.queue.push({
+        run: (fail) => {
+          if (fail) reject(new ServerError('gated failure'));
+          else void op().then(resolve, reject);
+        },
+      });
+    });
+  }
+
+  get pending(): number {
+    return this.queue.length;
+  }
+
+  /** Run the oldest queued op, then let the store's continuation run. */
+  async release(fail = false): Promise<void> {
+    const next = this.queue.shift();
+    if (!next) throw new InvariantError('GatedLocalData: nothing queued to release');
+    next.run(fail);
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+  }
+
+  get<T>(store: string, key: string) {
+    return this.gate(() => this.inner.get<T>(store, key));
+  }
+  put<T>(store: string, key: string, value: T) {
+    return this.gate(() => this.inner.put(store, key, value));
+  }
+  delete(store: string, key: string) {
+    return this.gate(() => this.inner.delete(store, key));
+  }
+  all<T>(store: string) {
+    return this.gate(() => this.inner.all<T>(store));
   }
 }

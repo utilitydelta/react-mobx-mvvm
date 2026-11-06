@@ -55,6 +55,43 @@ test('rejects an over-long label inline without adding the item', async ({ page 
   await expect(page.getByText('0 remaining')).toBeVisible();
 });
 
+test('renames an item inline: Enter commits, Escape discards', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Groceries' }).click();
+  await page.getByPlaceholder('Add an item…').fill('Milk');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Milk' })).toBeVisible();
+
+  // The edit draft lives on TodoItemStore; this proves the view binds it in a real browser.
+  await page.getByRole('button', { name: 'Milk' }).dblclick();
+  await page.getByRole('textbox').filter({ hasNotText: 'Add an item' }).last().fill('Oat milk');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'Oat milk' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Oat milk' }).dblclick();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('Discarded');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Oat milk' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Discarded' })).toHaveCount(0);
+});
+
+test('deletes an item, and the delete lands in the audit log', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Groceries' }).click();
+  await page.getByPlaceholder('Add an item…').fill('Milk');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.getByRole('button', { name: /Audit log \(1\)/ })).toBeVisible();
+
+  await page
+    .getByRole('listitem')
+    .filter({ hasText: 'Milk' })
+    .getByRole('button', { name: 'Delete item' })
+    .click();
+  await expect(page.getByRole('button', { name: 'Milk' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Audit log \(2\)/ })).toBeVisible();
+});
+
 test('persists through a reload and restores selection from the deep-link URL', async ({
   page,
 }) => {

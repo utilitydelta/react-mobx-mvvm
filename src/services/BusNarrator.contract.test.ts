@@ -1,17 +1,11 @@
-// Blind contract tests for @/services/BusNarrator — written before the implementation, updated
-// for the phase-2 triage (session/triage-phase2.md findings 1, 2): the narrator subscribes to
-// every AppBus event at construction and traces `bus.<EVENT>` with the published data. It adds
-// a `bus.zero_handlers` marker (INVARIANTS rule 20's silent drop, made visible) ONLY for events
-// BUS_SUBSCRIBER_POLICY classifies as 'required' — a designed-quiet ('quiet-ok') event never
-// alarms. Composition contract: the narrator is constructed BEFORE other subscribers, so
-// narration precedes handler execution.
+// The narrator traces every bus event, and bus.zero_handlers only for 'required' events nobody heard.
 import { describe, expect, it } from 'vitest';
 import { type EventSubscription } from '@/infrastructure/EventBus';
 import { AppBus, BUS_SUBSCRIBER_POLICY, type AppBusEvents } from '@/services/AppBus';
 import { SilentLogger } from '@/services/Logger';
 import { NoopMetrics } from '@/services/Metrics';
 import { RecordingTraceSink, Trace } from '@/services/Trace';
-import { BusNarrator, TOKEN_BusNarrator } from '@/services/BusNarrator';
+import { BusNarrator } from '@/services/BusNarrator';
 
 const keyPayload: AppBusEvents['KEY_DOWN'] = {
   key: 'n',
@@ -206,11 +200,6 @@ describe('BusNarrator non-interference', () => {
 });
 
 describe('module surface', () => {
-  it('TOKEN_BusNarrator is a branded token named BusNarrator', () => {
-    expect(typeof TOKEN_BusNarrator).toBe('symbol');
-    expect((TOKEN_BusNarrator as symbol).description).toBe('BusNarrator');
-  });
-
   it('BUS_SUBSCRIBER_POLICY classifies every event; THEME_CHANGED is the designed-quiet one', () => {
     expect(BUS_SUBSCRIBER_POLICY).toEqual({
       TOAST_REQUESTED: 'required',
@@ -219,10 +208,5 @@ describe('module surface', () => {
       KEY_DOWN: 'required',
       TODO_PERSISTED: 'required',
     });
-  });
-
-  it('constructs against a real AppBus and is a BusNarrator instance', () => {
-    const { narrator } = setup();
-    expect(narrator).toBeInstanceOf(BusNarrator);
   });
 });

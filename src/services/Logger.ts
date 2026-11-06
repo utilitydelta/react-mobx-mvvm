@@ -37,11 +37,7 @@ export class Logger implements ILogger {
   }
 }
 
-/**
- * Test logger: records every line and prints it. On a red run Vitest dumps the captured console
- * for the failing test, so the timeline is the fastest way to see which store reacted to which
- * bus event, in order. Green runs stay quiet.
- */
+/** Test logger: records and prints every line, so a red run shows the timeline. */
 export class CaptureLogger implements ILogger {
   readonly lines: string[] = [];
 

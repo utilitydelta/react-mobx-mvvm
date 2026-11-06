@@ -1,7 +1,7 @@
 {
   "name": "react-mobx-mvvm",
   "version": "0.1.0",
-  "private": false,
+  "private": true,
   "description": "MVVM in React. Real ViewModels, dependency injection, fine-grained reactivity, tests that don't render anything.",
   "license": "MIT",
   "author": "Tyson Brown",
@@ -27,6 +27,8 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "test:mutation": "stryker run",
+    "test:dst": "DST_SEED=random DST_RUNS=5000 vitest run --testTimeout=600000 dst.test",
     "verify": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm build"
   },
   "dependencies": {
@@ -43,6 +45,8 @@
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.62.1",
     "@rolldown/plugin-babel": "^0.2.3",
+    "@stryker-mutator/core": "^10.1.1",
+    "@stryker-mutator/vitest-runner": "^10.1.1",
     "@tailwindcss/vite": "^4.3.3",
     "@types/babel__core": "^7.20.5",
     "@types/node": "^26.1.2",
@@ -53,8 +57,8 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.3",
     "fake-indexeddb": "^6.2.5",
+    "fast-check": "^4.10.2",
     "globals": "^17.8.0",
-    "jsdom": "^30.0.1",
     "prettier": "^3.9.6",
     "tailwindcss": "^4.3.3",
     "typescript": "~6.0.3",

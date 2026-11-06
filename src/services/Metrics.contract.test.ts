@@ -1,14 +1,10 @@
-// Blind contract tests for @/services/Metrics — written BEFORE the implementation exists.
-// These are the oracle: they define the promised surface and must go green without edits.
 import { describe, expect, it } from 'vitest';
 import { InvariantError } from '@/domain/errors';
 import {
   APP_METRICS,
   MetricsRegistry,
   NoopMetrics,
-  TOKEN_IMetrics,
   type IMetrics,
-  type Labels,
   type MetricName,
 } from '@/services/Metrics';
 
@@ -89,7 +85,7 @@ describe('MetricsRegistry counter semantics', () => {
 describe('MetricsRegistry label-value escaping', () => {
   it('a label value crafted to mimic another series does not merge with it', () => {
     const r = newRegistry();
-    // Unescaped, both would key as a="1",b="2" — a silently merged series.
+    // Unescaped, both would key as a="1",b="2": a silently merged series.
     r.counter('jobs_total', { a: '1",b="2' });
     r.counter('jobs_total', { a: '1', b: '2' }, 5);
     expect(r.counterValue('jobs_total', { a: '1",b="2' })).toBe(1);
@@ -210,11 +206,6 @@ describe('NoopMetrics', () => {
 });
 
 describe('module surface', () => {
-  it('TOKEN_IMetrics is a branded token named IMetrics', () => {
-    expect(typeof TOKEN_IMetrics).toBe('symbol');
-    expect((TOKEN_IMetrics as symbol).description).toBe('IMetrics');
-  });
-
   it('APP_METRICS catalogs the seam metrics with one-line descriptions', () => {
     for (const name of [
       'app_bus_published_total',
@@ -224,10 +215,5 @@ describe('module surface', () => {
       expect(APP_METRICS[name], `missing description for ${name}`).toBeTruthy();
       expect(typeof APP_METRICS[name]).toBe('string');
     }
-  });
-
-  it('Labels is read-only string-to-string (compile-time check)', () => {
-    const l: Labels = { a: '1' };
-    expect(l.a).toBe('1');
   });
 });

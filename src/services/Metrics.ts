@@ -3,9 +3,7 @@ import { InvariantError } from '@/domain/errors';
 
 export type Labels = Readonly<Record<string, string>>;
 
-// The catalog: every metric the app emits, described in one place. This map doubles as the
-// complete list of what is observable, and its keys type IMetrics, so a typo'd or uncatalogued
-// name is a red typecheck, not a runtime surprise.
+// Every metric the app emits. Its keys type IMetrics: an uncatalogued name fails typecheck.
 export const APP_METRICS = {
   app_bus_published_total: 'Bus events published, labelled by event name',
   local_data_ops_total: 'IndexedDB operations attempted, labelled by op and store',
@@ -22,7 +20,9 @@ export interface IMetrics {
 
 export const TOKEN_IMetrics = token<IMetrics>('IMetrics');
 
-// ms-precision buckets: a SPA cares about interaction latency, not microseconds.
+// Concrete token for the composition root only (main.tsx exposes it to e2e).
+export const TOKEN_MetricsRegistry = token<MetricsRegistry>('MetricsRegistry');
+
 const BUCKETS_MS = [1, 5, 10, 25, 50, 100, 250, 500, 1000, 2500] as const;
 
 interface Histogram {
@@ -31,8 +31,7 @@ interface Histogram {
   count: number;
 }
 
-// Prometheus label-value escaping. Without it a value containing '"' or '\n' merges distinct
-// series and can forge whole exposition lines — a silently wrong oracle.
+// Prometheus label escaping: an unescaped '"' or '\n' would merge or forge series.
 function escapeValue(value: string): string {
   return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n');
 }
@@ -59,8 +58,6 @@ function bySeriesKey<T>(series: Map<string, T> | undefined): [string, T][] {
   return series ? [...series.entries()].sort(([a], [b]) => a.localeCompare(b)) : [];
 }
 
-// Method params are `string`, wider than IMetrics' MetricName: the registry itself is generic
-// over any catalog (tests bring their own); the narrow typing guards the app's call sites.
 export class MetricsRegistry implements IMetrics {
   private counters = new Map<string, Map<string, number>>();
   private gauges = new Map<string, Map<string, number>>();
@@ -92,7 +89,6 @@ export class MetricsRegistry implements IMetrics {
     h.counts[BUCKETS_MS.length]++;
   }
 
-  // Typed reads: tests assert on values, never on parsed exposition text.
   counterValue(name: string, labels?: Labels): number {
     return this.counters.get(name)?.get(labelsKey(labels)) ?? 0;
   }

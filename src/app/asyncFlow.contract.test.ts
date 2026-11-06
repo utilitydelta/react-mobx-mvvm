@@ -12,20 +12,9 @@ import { TodoListsStore } from '@/views/TodoListsStore';
 import { TodoListStore } from '@/views/transient/TodoListStore';
 import { TodoItemStore } from '@/views/transient/TodoItemStore';
 
-// Guards the build pipeline, not a feature. @babel/plugin-transform-async-to-generator with
-// { module: 'mobx', method: 'flow' } rewrites every async store method as a MobX flow, which is
-// what makes post-await mutations tracked without runInAction (INVARIANTS rule 14).
-//
-// This test exists because losing that transform fails SILENTLY. MobX defaults to
-// enforceActions: 'observed', and a store test observes nothing, so an untracked post-await
-// mutation still applies, still passes its assertions, and never warns. The suite stays green
-// while production loses action batching and observers see intermediate state. Nothing else in
-// `pnpm verify` catches it, so assert the transform directly.
-//
-// The oracle is the RETURN VALUE, not the function. A flow call returns MobX's cancellable
-// promise; a native async function returns a bare promise with no `cancel`. Do not switch this
-// to `isFlow(store.method)`: when a method body references `this`, Babel emits a plain wrapper
-// that calls flow() internally, so isFlow is false even though the transform ran correctly.
+// Losing the async-to-flow transform fails silently: store tests still pass, production loses
+// action batching. Oracle: a flow call returns MobX's cancellable promise. Do not use isFlow();
+// methods that reference `this` compile to a wrapper that isFlow reports false for.
 
 function isCancellablePromise(value: unknown): boolean {
   return typeof (value as { cancel?: unknown } | null)?.cancel === 'function';
@@ -53,12 +42,12 @@ function arrangeRealStore(): TodoListsStore {
   const data = new InMemoryLocalData();
   const idGen = new SequentialIdGen();
   const nav: IDomNavigation = {
-    replace: vi.fn(),
     push: vi.fn(),
     get path() {
       return '/';
     },
     start: () => {},
+    reload: () => {},
   };
   const makeList = () => new TodoListStore(bus, data, idGen, () => new TodoItemStore(bus, data));
 
@@ -86,10 +75,22 @@ describe('async-to-flow build transform', () => {
     expect(store.lists.map((l) => l.name)).toContain('Books');
   });
 
-  it('leaves a plain async function outside a store untransformed for comparison', () => {
-    // Sanity check on the oracle itself: if this ever returns a cancellable promise, the
-    // assertion above proves nothing because everything looks like a flow.
-    const bare = new Promise<void>((r) => r());
-    expect(isCancellablePromise(bare)).toBe(false);
+  it('the oracle tells a native promise apart from a flow', () => {
+    // Sanity check on the oracle, not on the transform. A native promise must read as not
+    // cancellable, or the assertions above pass for any function at all. Built with the Promise
+    // constructor on purpose: every async function in this file is itself transformed.
+    const native = new Promise<void>((r) => r());
+    expect(isCancellablePromise(native)).toBe(false);
+  });
+
+  it('reaches every async function under src/, not just store methods', async () => {
+    // Documents the real scope so nobody relies on services staying native.
+    const helper = async (): Promise<number> => {
+      await Promise.resolve();
+      return 1;
+    };
+    const running = helper();
+    expect(isCancellablePromise(running)).toBe(true);
+    expect(await running).toBe(1);
   });
 });

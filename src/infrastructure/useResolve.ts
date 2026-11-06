@@ -1,6 +1,6 @@
-import { useMemo } from 'react';
-import { resolve, type Token } from './container';
+import { resolveSingleton, type Token } from './container';
 
+// Not a React hook: a singleton lookup, safe on every render. Per-item stores arrive as props.
 export function useResolve<T>(t: Token<T>): T {
-  return useMemo(() => resolve(t), [t]);
+  return resolveSingleton(t);
 }

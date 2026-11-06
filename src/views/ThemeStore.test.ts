@@ -73,4 +73,41 @@ describe('ThemeStore', () => {
     });
     expect(store.theme).toBe('dark');
   });
+
+  it('toggle flips light and dark, and isDark follows', () => {
+    const store = newStore();
+    expect(store.theme).toBe('light');
+    expect(store.isDark).toBe(false);
+    store.toggle();
+    expect(store.theme).toBe('dark');
+    expect(store.isDark).toBe(true);
+    expect(domTheme.lastApplied).toBe(true);
+    store.toggle();
+    expect(store.theme).toBe('light');
+    expect(domTheme.lastApplied).toBe(false);
+  });
+
+  it('ignores a stored value that is not a theme', () => {
+    storage.set('theme', 'purple');
+    domTheme.systemDark = true;
+    expect(newStore().theme).toBe('dark');
+    storage.set('theme', 'purple');
+    domTheme.systemDark = false;
+    expect(newStore().theme).toBe('light');
+  });
+
+  it('follows the OS without saving it, until the user picks a theme', () => {
+    domTheme.systemDark = true;
+    const store = newStore();
+    expect(store.theme).toBe('dark');
+    expect(storage.get('theme')).toBeNull();
+
+    domTheme.triggerSystemChange(false);
+    expect(store.theme).toBe('light');
+
+    store.setTheme('dark');
+    domTheme.triggerSystemChange(false);
+    expect(store.theme).toBe('dark');
+    expect(storage.get('theme')).toBe('dark');
+  });
 });

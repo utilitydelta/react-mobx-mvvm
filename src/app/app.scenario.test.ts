@@ -4,7 +4,7 @@ import { registerSingleton, reset, resolve } from '@/infrastructure/container';
 import { ud_di } from './di';
 import { assertBootSubscribers } from './bootSubscribers';
 
-import { type AppBus, TOKEN_IAppBus } from '@/services/AppBus';
+import { TOKEN_AppBus, TOKEN_IAppBus } from '@/services/AppBus';
 import { TOKEN_BusNarrator } from '@/services/BusNarrator';
 import { FakeClock, TOKEN_IClock } from '@/services/Clock';
 import { SequentialIdGen, TOKEN_IIdGen } from '@/services/IdGen';
@@ -12,6 +12,13 @@ import { CaptureLogger, TOKEN_ILogger } from '@/services/Logger';
 import { InMemoryLocalData, TOKEN_ILocalData } from '@/services/LocalData';
 import { InMemoryDomPrompt, TOKEN_IDomPrompt } from '@/services/DomPrompt';
 import { InMemoryDomTheme, TOKEN_IDomTheme } from '@/services/DomTheme';
+import {
+  InMemoryDomUnhandledErrors,
+  TOKEN_IDomUnhandledErrors,
+} from '@/services/DomUnhandledErrors';
+import { InMemoryDomKeyboard, TOKEN_IDomKeyboard } from '@/services/DomKeyboard';
+import { InMemoryDomNavigation, TOKEN_IDomNavigation } from '@/services/DomNavigation';
+import { InMemoryLocalStorage, TOKEN_ILocalStorage } from '@/services/LocalStorage';
 import { RecordingTraceSink, TOKEN_ITrace, Trace } from '@/services/Trace';
 
 import { TOKEN_AppStore } from '@/views/AppStore';
@@ -22,10 +29,7 @@ import { TOKEN_TodoListsStore, type TodoListsStore } from '@/views/TodoListsStor
 import { TodoItemStore } from '@/views/transient/TodoItemStore';
 import { TOKEN_TodoListStore } from '@/views/transient/TodoListStore';
 
-// Real graph, fakes swapped in at the leaves. Resolution is lazy, so the real I/O services never
-// construct. Everything above them (bus, stores, transient factories) is the production wiring.
-// The trace override points the shipped BusNarrator at a recording sink: bus narration lands on a
-// typed timeline AND in the captured log, so a red run dumps the whole story.
+// Production graph, fakes at the platform leaves; the narrator writes to a recording sink.
 function boot() {
   const logger = new CaptureLogger();
   const data = new InMemoryLocalData();
@@ -40,8 +44,13 @@ function boot() {
   registerSingleton(TOKEN_IDomPrompt, () => prompt);
   registerSingleton(TOKEN_IDomTheme, () => new InMemoryDomTheme());
   registerSingleton(TOKEN_ITrace, () => new Trace(timeline));
+  registerSingleton(TOKEN_ILocalStorage, () => new InMemoryLocalStorage());
+  registerSingleton(TOKEN_IDomUnhandledErrors, () => new InMemoryDomUnhandledErrors());
+  registerSingleton(TOKEN_IDomNavigation, (r) => new InMemoryDomNavigation(r(TOKEN_IAppBus)));
+  const keyboard = new InMemoryDomKeyboard(resolve(TOKEN_IAppBus));
+  registerSingleton(TOKEN_IDomKeyboard, () => keyboard);
 
-  return { logger, data, prompt, timeline };
+  return { logger, data, prompt, timeline, keyboard };
 }
 
 async function waitFor(cond: () => boolean, label: string): Promise<void> {
@@ -53,9 +62,8 @@ afterEach(() => reset());
 
 describe('app scenario (end-to-end choreography, no DOM render)', () => {
   it('plays the whole todo journey across stores through the bus', async () => {
-    const { logger, data, prompt, timeline } = boot();
+    const { logger, data, prompt, timeline, keyboard } = boot();
 
-    // Same order as main.tsx: narrator first, subscribers, assert wiring, publisher last.
     logger.info('--- boot: resolve narrator + subscriber stores ---');
     resolve(TOKEN_BusNarrator);
     resolve(TOKEN_ThemeStore);
@@ -63,20 +71,17 @@ describe('app scenario (end-to-end choreography, no DOM render)', () => {
     const audit = resolve(TOKEN_AuditLogStore) as AuditLogStore;
     const lists = resolve(TOKEN_TodoListsStore) as TodoListsStore;
 
-    expect(() =>
-      assertBootSubscribers(resolve(TOKEN_IAppBus) as AppBus, undefined, 1),
-    ).not.toThrow();
+    expect(() => assertBootSubscribers(resolve(TOKEN_AppBus), undefined, 1)).not.toThrow();
 
     logger.info('--- boot: resolve AppStore (starts nav + keyboard, publishes initial URL) ---');
     resolve(TOKEN_AppStore);
 
-    await waitFor(() => !lists.isHydrating, 'hydration');
+    await waitFor(() => lists.loadState !== 'hydrating', 'hydration');
     expect(lists.lists.map((l) => l.name)).toEqual(['Groceries', 'Reading']);
 
-    // One real keydown, five objects react through the bus, none importing another.
     logger.info('--- step 1: press "n" to add a list ---');
     prompt.next = 'Books';
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', bubbles: true }));
+    keyboard.press('n');
     await waitFor(
       () => lists.currentList?.name === 'Books',
       'list created + selected via keyboard',
@@ -98,14 +103,11 @@ describe('app scenario (end-to-end choreography, no DOM render)', () => {
     await books.removeItem(books.items[0].id);
     expect(books.items.length).toBe(0);
 
-    // THEME_CHANGED is 'quiet-ok' (nothing subscribes; theme applies via DomTheme): it must be
-    // narrated but never raise the zero-handlers alarm.
+    // THEME_CHANGED is 'quiet-ok': narrated, but no zero-handlers alarm.
     logger.info('--- step 5: press "d" to toggle the theme ---');
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true }));
+    keyboard.press('d');
     await waitFor(() => timeline.names().includes('bus.THEME_CHANGED'), 'theme narrated');
 
-    // The payoff: audit log and toasts came from stores that only subscribed to the bus. They never
-    // touched the todo stores.
     expect(audit.entries.map((e) => e.message)).toEqual([
       'created "Read a book"',
       'updated "Read a book"',
@@ -124,8 +126,6 @@ describe('app scenario (end-to-end choreography, no DOM render)', () => {
     const b = resolve(TOKEN_TodoListStore);
     expect(a).not.toBe(b); // transient: fresh instance per resolve
 
-    // Driving addItem proves the transient got its services AND a working child-transient factory:
-    // makeItem() -> resolve(TOKEN_TodoItemStore), itself another transient.
     a.init('list-a', 'Locator list');
     await a.addItem('made via the locator');
     expect(a.items.length).toBe(1);

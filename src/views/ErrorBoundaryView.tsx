@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { useResolve } from '@/infrastructure/useResolve';
+import { type IDomNavigation, TOKEN_IDomNavigation } from '@/services/DomNavigation';
 import { type ILogger, TOKEN_ILogger } from '@/services/Logger';
 
 // Error boundaries can only be class components. Function wrapper exists to keep DI usage
@@ -7,6 +8,7 @@ import { type ILogger, TOKEN_ILogger } from '@/services/Logger';
 
 interface BoundaryProps {
   logger: ILogger;
+  nav: IDomNavigation;
   children: ReactNode;
 }
 
@@ -31,7 +33,7 @@ class RawErrorBoundary extends Component<BoundaryProps, { error: Error | null }>
           </pre>
           <button
             type="button"
-            onClick={() => window.location.reload()}
+            onClick={() => this.props.nav.reload()}
             className="rounded bg-slate-900 px-3 py-1.5 text-sm text-white"
           >
             Reload
@@ -45,5 +47,10 @@ class RawErrorBoundary extends Component<BoundaryProps, { error: Error | null }>
 
 export function ErrorBoundaryView({ children }: { children: ReactNode }) {
   const logger = useResolve(TOKEN_ILogger);
-  return <RawErrorBoundary logger={logger}>{children}</RawErrorBoundary>;
+  const nav = useResolve(TOKEN_IDomNavigation);
+  return (
+    <RawErrorBoundary logger={logger} nav={nav}>
+      {children}
+    </RawErrorBoundary>
+  );
 }

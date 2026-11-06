@@ -1,4 +1,4 @@
-import { makeAutoObservable, runInAction } from 'mobx';
+import { makeAutoObservable } from 'mobx';
 import { token } from '@/infrastructure/container';
 import { type IAppBus } from '@/services/AppBus';
 import { type IIdGen } from '@/services/IdGen';
@@ -31,13 +31,9 @@ export class ToastStore {
   private onToastRequested = (data: { kind: Toast['kind']; message: string }): void => {
     const toast: Toast = { id: this.idGen.next(), kind: data.kind, message: data.message };
     this._toasts = [...this._toasts, toast];
-    // runInAction needed: callback fires outside any store method, so MobX wouldn't track this
-    // mutation as an action otherwise. INVARIANTS rule 14.
-    setTimeout(() => {
-      runInAction(() => {
-        this._toasts = this._toasts.filter((t) => t.id !== toast.id);
-      });
-    }, 3500);
+    // The timer fires outside any store method, so it calls one: dismiss is an action via
+    // makeAutoObservable, no runInAction needed (INVARIANTS rule 14).
+    setTimeout(() => this.dismiss(toast.id), 3500);
   };
 }
 

@@ -32,21 +32,27 @@ export class ThemeStore {
   };
 
   setTheme = (theme: 'light' | 'dark'): void => {
-    this._theme = theme;
-    this.domTheme.applyDarkClass(theme === 'dark');
+    this.apply(theme);
     this.storage.set(STORAGE_KEY, theme);
-    this.bus.themeChanged(theme);
   };
 
+  // Only an explicit choice is saved. Until then the theme follows the OS.
   private hydrate(): void {
     const stored = this.storage.get(STORAGE_KEY);
-    const initial: 'light' | 'dark' =
-      stored === 'dark' || stored === 'light'
-        ? stored
-        : this.domTheme.systemPrefersDark()
-          ? 'dark'
-          : 'light';
-    this.setTheme(initial);
+    if (stored === 'dark' || stored === 'light') {
+      this.apply(stored);
+      return;
+    }
+    this.apply(this.domTheme.systemPrefersDark() ? 'dark' : 'light');
+    this.domTheme.onSystemPreferenceChanged((isDark) => {
+      if (this.storage.get(STORAGE_KEY) === null) this.apply(isDark ? 'dark' : 'light');
+    });
+  }
+
+  private apply(theme: 'light' | 'dark'): void {
+    this._theme = theme;
+    this.domTheme.applyDarkClass(theme === 'dark');
+    this.bus.themeChanged(theme);
   }
 
   private onKeyDown = (data: { key: string; ctrl: boolean; meta: boolean }): void => {

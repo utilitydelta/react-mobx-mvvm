@@ -47,8 +47,20 @@ export const resolve: Resolve = <T>(t: Token<T>): T => {
   }
 };
 
+// For useResolve: a transient here would be a fresh store every render.
+export function resolveSingleton<T>(t: Token<T>): T {
+  if (registrations.get(t)?.lifecycle === 'transient') {
+    throw new Error(`${String(t)} is transient; pass it to the view as a prop instead`);
+  }
+  return resolve(t);
+}
+
 export function reset(): void {
   registrations.clear();
   instances.clear();
   resolving.clear();
+}
+
+export function isRegistered(t: Token<unknown>): boolean {
+  return registrations.has(t);
 }

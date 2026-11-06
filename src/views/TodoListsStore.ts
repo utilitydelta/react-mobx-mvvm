@@ -7,13 +7,16 @@ import { type IDomPrompt } from '@/services/DomPrompt';
 import { type ILocalData } from '@/services/LocalData';
 import { type PlainTodoItem } from './transient/TodoItemStore';
 import { type PlainTodoList, type TodoListFactory, TodoListStore } from './transient/TodoListStore';
+import { ServerError } from '@/domain/errors';
 
 const LIST_PATH = /^\/list\/([^/]+)/;
+
+export type LoadState = 'hydrating' | 'ready' | 'failed';
 
 export class TodoListsStore {
   private _lists: TodoListStore[] = [];
   private _currentListId: string | undefined;
-  private _isHydrating = true;
+  private _loadState: LoadState = 'hydrating';
 
   constructor(
     private bus: IAppBus,
@@ -42,8 +45,8 @@ export class TodoListsStore {
     return this._lists.find((l) => l.id === this._currentListId);
   }
 
-  get isHydrating(): boolean {
-    return this._isHydrating;
+  get loadState(): LoadState {
+    return this._loadState;
   }
 
   selectList = (id: string): void => {
@@ -56,39 +59,57 @@ export class TodoListsStore {
     const id = this.idGen.next();
     list.init(id, trimmed);
     this._lists = [...this._lists, list];
-    await list.persist();
+    try {
+      await list.persist();
+    } catch (cause) {
+      this._lists = this._lists.filter((l) => l !== list);
+      if (cause instanceof ServerError) {
+        this.bus.toast('error', `Could not create list: ${cause.message}`);
+        return;
+      }
+      throw cause;
+    }
     this.nav.push(`/list/${id}`);
     this.bus.toast('info', `New list: ${trimmed}`);
   };
 
+  // Merge, never assign: lists added while hydrate was in flight must survive it.
   private hydrate = async (): Promise<void> => {
-    const [plainLists, plainItems] = await Promise.all([
-      this.localData.all<PlainTodoList>('lists'),
-      this.localData.all<PlainTodoItem>('items'),
-    ]);
-
-    if (plainLists.length === 0) {
-      await this.seed();
-      this._isHydrating = false;
-      return;
+    try {
+      const [plainLists, plainItems] = await Promise.all([
+        this.localData.all<PlainTodoList>('lists'),
+        this.localData.all<PlainTodoItem>('items'),
+      ]);
+      const loaded =
+        plainLists.length === 0 ? await this.seed() : this.rebuild(plainLists, plainItems);
+      const loadedIds = new Set(loaded.map((l) => l.id));
+      this._lists = [...loaded, ...this._lists.filter((l) => !loadedIds.has(l.id))];
+      this._loadState = 'ready';
+    } catch (cause) {
+      this._loadState = 'failed';
+      if (cause instanceof ServerError) {
+        this.bus.toast('error', `Could not load your lists: ${cause.message}`);
+        return;
+      }
+      throw cause;
     }
+  };
 
+  private rebuild(plainLists: PlainTodoList[], plainItems: PlainTodoItem[]): TodoListStore[] {
     const itemsByList = new Map<string, PlainTodoItem[]>();
     for (const p of plainItems) {
       const list = itemsByList.get(p.listId) ?? [];
       list.push(p);
       itemsByList.set(p.listId, list);
     }
-
-    this._lists = plainLists.map((p) => {
+    return plainLists.map((p) => {
       const list = this.makeList();
       list.hydrate(p, itemsByList.get(p.id) ?? []);
       return list;
     });
-    this._isHydrating = false;
-  };
+  }
 
-  private seed = async (): Promise<void> => {
+  private seed = async (): Promise<TodoListStore[]> => {
     const created: TodoListStore[] = [];
     for (const name of ['Groceries', 'Reading']) {
       const list = this.makeList();
@@ -96,7 +117,7 @@ export class TodoListsStore {
       created.push(list);
       await list.persist();
     }
-    this._lists = created;
+    return created;
   };
 
   private onUrlChanged = (data: { path: string }): void => {

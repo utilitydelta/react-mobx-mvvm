@@ -24,7 +24,7 @@ describe('ToastStore', () => {
     expect(store.toasts).toEqual([{ id: 't-1', kind: 'success', message: 'saved' }]);
   });
 
-  it('auto-dismisses after 3500ms via the runInAction-wrapped setTimeout', () => {
+  it('auto-dismisses after 3500ms via a setTimeout that calls dismiss', () => {
     bus.toast('info', 'hello');
     expect(store.toasts.length).toBe(1);
 

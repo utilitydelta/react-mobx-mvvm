@@ -17,6 +17,7 @@ export class TodoItemStore {
   private _label = '';
   private _done = false;
   private _editing = false;
+  private _draft = '';
   private _saving = false;
 
   constructor(
@@ -31,6 +32,15 @@ export class TodoItemStore {
     this._id = id;
     this._label = label;
     this._done = done;
+  }
+
+  // One write in flight per item, and the create counts as one (testing-tiers skill).
+  createStarted(): void {
+    this._saving = true;
+  }
+
+  createSettled(): void {
+    this._saving = false;
   }
 
   get id(): string {
@@ -51,44 +61,58 @@ export class TodoItemStore {
   get saving(): boolean {
     return this._saving;
   }
+  get draft(): string {
+    return this._draft;
+  }
 
   toPlain(): PlainTodoItem {
     return { id: this._id, listId: this._listId, label: this._label, done: this._done };
   }
 
+  // Only the storage write rolls back; a failing TODO_PERSISTED subscriber must not undo it.
   toggleDone = async (): Promise<void> => {
+    if (this._saving) return;
     this._done = !this._done;
     this._saving = true;
     try {
       await this.localData.put('items', this._id, this.toPlain());
-      await this.bus.todoPersisted({
-        listId: this._listId,
-        itemId: this._id,
-        action: 'updated',
-        label: this._label,
-      });
     } catch (cause) {
       this._done = !this._done;
       if (cause instanceof ServerError) {
         this.bus.toast('error', `Could not save: ${cause.message}`);
-      } else {
-        throw cause;
+        return;
       }
+      throw cause;
     } finally {
       this._saving = false;
     }
+    await this.bus.todoPersisted({
+      listId: this._listId,
+      itemId: this._id,
+      action: 'updated',
+      label: this._label,
+    });
   };
 
   beginEdit = (): void => {
+    if (this._saving) return;
+    this._draft = this._label;
     this._editing = true;
   };
 
+  setDraft = (value: string): void => {
+    this._draft = value;
+  };
+
   cancelEdit = (): void => {
+    this._draft = this._label;
     this._editing = false;
   };
 
-  commitEdit = async (next: string): Promise<void> => {
-    const trimmed = next.trim();
+  // Enter then blur both commit; the editing guard makes the second a no-op.
+  commitEdit = async (): Promise<void> => {
+    if (!this._editing || this._saving) return;
+    const trimmed = this._draft.trim();
     if (!trimmed || trimmed === this._label) {
       this._editing = false;
       return;
@@ -99,23 +123,23 @@ export class TodoItemStore {
     this._saving = true;
     try {
       await this.localData.put('items', this._id, this.toPlain());
-      await this.bus.todoPersisted({
-        listId: this._listId,
-        itemId: this._id,
-        action: 'updated',
-        label: this._label,
-      });
-      this.bus.toast('success', 'Saved');
     } catch (cause) {
       this._label = prev;
       if (cause instanceof ServerError) {
         this.bus.toast('error', `Could not save: ${cause.message}`);
-      } else {
-        throw cause;
+        return;
       }
+      throw cause;
     } finally {
       this._saving = false;
     }
+    await this.bus.todoPersisted({
+      listId: this._listId,
+      itemId: this._id,
+      action: 'updated',
+      label: this._label,
+    });
+    this.bus.toast('success', 'Saved');
   };
 
   remove = async (): Promise<void> => {

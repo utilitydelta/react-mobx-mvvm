@@ -1,14 +1,6 @@
 import { test, expect, scrapeMetrics, dumpTrace } from './telemetry';
 
-// Proves the telemetry extraction contract against the production bundle: the page arms
-// window.__metrics / window.__telemetry under Playwright (navigator.webdriver), and a real
-// journey converges into the prometheus exposition and the trace ring buffer.
-//
-// POLL RULE: the DOM is optimistic and leads the persistence effects, so a read-once scrape
-// under-counts. Every metric assertion goes through expect.poll(() => scrapeMetrics(page)).
-//
-// Needles carry the trailing newline render() guarantees per line, so "} 2" cannot
-// substring-match a "} 20".
+// Poll every metric read (expect.poll): the DOM is optimistic and leads persistence.
 
 test('add + toggle journey converges in metrics and narrates on the trace ring buffer', async ({
   page,
@@ -23,12 +15,10 @@ test('add + toggle journey converges in metrics and narrates on the trace ring b
   await page.getByRole('checkbox').check();
   await expect(page.getByText('0 remaining')).toBeVisible();
 
-  // One bus publish per persisted mutation: add + toggle.
   await expect
     .poll(() => scrapeMetrics(page))
     .toContain('app_bus_published_total{event="TODO_PERSISTED"} 2\n');
 
-  // Both mutations went through the real IndexedDB wrapper as puts on the items store.
   await expect
     .poll(() => scrapeMetrics(page))
     .toContain('local_data_ops_total{op="put",store="items"} 2\n');
@@ -41,13 +31,10 @@ test('add + toggle journey converges in metrics and narrates on the trace ring b
     .poll(() => scrapeMetrics(page))
     .toContain('local_data_op_duration_ms_bucket{op="put",store="items",le="+Inf"} 2\n');
 
-  // The metric catalog renders into the exposition.
   await expect.poll(() => scrapeMetrics(page)).toContain('# HELP app_bus_published_total');
 
-  // The production BusNarrator narrating in a real browser: the ring buffer carries the journey.
   await expect.poll(() => dumpTrace(page)).toContain('bus.TODO_PERSISTED');
 
-  // Agents read the run, not the browser: leave the converged exposition on stdout.
   console.log(
     `\n=== final metrics scrape (telemetry journey) ===\n${await scrapeMetrics(page)}\n===`,
   );

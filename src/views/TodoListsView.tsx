@@ -39,8 +39,12 @@ export const TodoListsView = observer(function TodoListsView() {
       </aside>
 
       <main className="flex min-w-0 flex-1 flex-col p-4">
-        {store.isHydrating ? (
+        {store.loadState === 'hydrating' ? (
           <p className="m-auto text-sm text-slate-500">Loading…</p>
+        ) : store.loadState === 'failed' ? (
+          <p className="m-auto text-sm text-rose-600 dark:text-rose-400">
+            Could not load your lists. Reload to try again.
+          </p>
         ) : current ? (
           <TodoListView list={current} />
         ) : (

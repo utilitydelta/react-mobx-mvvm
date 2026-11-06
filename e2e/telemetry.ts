@@ -1,7 +1,5 @@
 import { test as base, expect, type Page } from '@playwright/test';
 
-// The e2e telemetry surface. main.tsx arms these on window when navigator.webdriver is true
-// (always, under Playwright) or ?telemetry=1. See .claude/skills/telemetry-as-oracle.
 interface TelemetryWindow {
   __telemetry?: { dump(): string };
   __metrics?: { render(): string };

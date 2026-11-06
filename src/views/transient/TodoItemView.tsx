@@ -1,10 +1,13 @@
 import { observer } from 'mobx-react-lite';
-import { useState } from 'react';
 import type { TodoItemStore } from './TodoItemStore';
 
-export const TodoItemView = observer(function TodoItemView({ item }: { item: TodoItemStore }) {
-  const [draft, setDraft] = useState(item.label);
-
+export const TodoItemView = observer(function TodoItemView({
+  item,
+  onRemove,
+}: {
+  item: TodoItemStore;
+  onRemove: (itemId: string) => Promise<void>;
+}) {
   return (
     <li className="flex items-center gap-3 py-1.5">
       <input
@@ -17,33 +20,34 @@ export const TodoItemView = observer(function TodoItemView({ item }: { item: Tod
       {item.editing ? (
         <input
           autoFocus
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={() => {
-            void item.commitEdit(draft);
-          }}
+          value={item.draft}
+          onChange={(e) => item.setDraft(e.target.value)}
+          onBlur={item.commitEdit}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') void item.commitEdit(draft);
-            if (e.key === 'Escape') {
-              setDraft(item.label);
-              item.cancelEdit();
-            }
+            if (e.key === 'Enter') void item.commitEdit();
+            if (e.key === 'Escape') item.cancelEdit();
           }}
           className="flex-1 rounded border border-slate-300 px-2 py-0.5 text-sm dark:border-slate-600 dark:bg-slate-800"
         />
       ) : (
         <button
           type="button"
-          onDoubleClick={() => {
-            setDraft(item.label);
-            item.beginEdit();
-          }}
+          onDoubleClick={item.beginEdit}
           className={`flex-1 text-left ${item.done ? 'text-slate-400 line-through' : ''}`}
         >
           {item.label}
         </button>
       )}
       {item.saving && <span className="text-xs text-slate-400">saving…</span>}
+      <button
+        type="button"
+        aria-label="Delete item"
+        disabled={item.saving}
+        onClick={() => void onRemove(item.id)}
+        className="text-xs text-slate-400 hover:text-rose-600"
+      >
+        ✕
+      </button>
     </li>
   );
 });

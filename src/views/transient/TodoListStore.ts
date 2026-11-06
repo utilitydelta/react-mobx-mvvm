@@ -19,6 +19,8 @@ export class TodoListStore {
   private _id = '';
   private _name = '';
   private _items: TodoItemStore[] = [];
+  private _draft = '';
+  private _fieldError: string | undefined;
 
   constructor(
     private bus: IAppBus,
@@ -56,6 +58,31 @@ export class TodoListStore {
   get remaining(): number {
     return this._items.filter((i) => !i.done).length;
   }
+  get draft(): string {
+    return this._draft;
+  }
+  get fieldError(): string | undefined {
+    return this._fieldError;
+  }
+
+  setDraft = (value: string): void => {
+    this._draft = value;
+    this._fieldError = undefined;
+  };
+
+  submitDraft = async (): Promise<void> => {
+    this._fieldError = undefined;
+    try {
+      await this.addItem(this._draft);
+      this._draft = '';
+    } catch (cause) {
+      if (cause instanceof ValidationError) {
+        this._fieldError = cause.message;
+        return;
+      }
+      throw cause;
+    }
+  };
 
   toPlain(): PlainTodoList {
     return { id: this._id, name: this._name };
@@ -75,16 +102,10 @@ export class TodoListStore {
     const item = this.makeItem();
     const itemId = this.idGen.next();
     item.init(this._id, itemId, trimmed, false);
+    item.createStarted();
     this._items = [...this._items, item];
     try {
       await this.localData.put('items', itemId, item.toPlain());
-      await this.bus.todoPersisted({
-        listId: this._id,
-        itemId,
-        action: 'created',
-        label: trimmed,
-      });
-      this.bus.toast('success', 'Added');
     } catch (cause) {
       this._items = this._items.filter((i) => i.id !== itemId);
       if (cause instanceof ServerError) {
@@ -93,29 +114,35 @@ export class TodoListStore {
       }
       throw cause;
     }
+    item.createSettled();
+    await this.bus.todoPersisted({ listId: this._id, itemId, action: 'created', label: trimmed });
+    this.bus.toast('success', 'Added');
   };
 
   removeItem = async (itemId: string): Promise<void> => {
-    const removed = this._items.find((i) => i.id === itemId);
-    if (!removed) return;
-    const prev = this._items;
-    this._items = this._items.filter((i) => i.id !== itemId);
+    const index = this._items.findIndex((i) => i.id === itemId);
+    const removed = this._items[index];
+    if (!removed || removed.saving) return;
+    this._items = this._items.filter((i) => i !== removed);
     try {
       await removed.remove();
-      await this.bus.todoPersisted({
-        listId: this._id,
-        itemId,
-        action: 'deleted',
-        label: removed.label,
-      });
     } catch (cause) {
-      this._items = prev;
+      // Re-insert only this item: a snapshot restore would resurrect concurrent rollbacks.
+      const restored = [...this._items];
+      restored.splice(Math.min(index, restored.length), 0, removed);
+      this._items = restored;
       if (cause instanceof ServerError) {
         this.bus.toast('error', `Could not delete: ${cause.message}`);
         return;
       }
       throw cause;
     }
+    await this.bus.todoPersisted({
+      listId: this._id,
+      itemId,
+      action: 'deleted',
+      label: removed.label,
+    });
   };
 }
 

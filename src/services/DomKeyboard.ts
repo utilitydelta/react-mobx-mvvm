@@ -38,3 +38,30 @@ export class DomKeyboard implements IDomKeyboard {
     return false;
   }
 }
+
+/** Test fake: `press` publishes KEY_DOWN the way a real keydown outside a form control would. */
+export class InMemoryDomKeyboard implements IDomKeyboard {
+  private started = false;
+
+  constructor(private bus: IAppBus) {}
+
+  start(): void {
+    this.started = true;
+  }
+
+  /** Test helper; not on the interface. Ignored until start(), like a listener not yet attached. */
+  press(
+    key: string,
+    mods: { ctrl?: boolean; meta?: boolean; shift?: boolean; alt?: boolean } = {},
+  ): void {
+    if (!this.started) return;
+    this.bus.keyDown({
+      key,
+      ctrl: mods.ctrl ?? false,
+      meta: mods.meta ?? false,
+      shift: mods.shift ?? false,
+      alt: mods.alt ?? false,
+      preventDefault: () => {},
+    });
+  }
+}

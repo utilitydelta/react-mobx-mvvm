@@ -1,16 +1,13 @@
 import { defineConfig, mergeConfig } from 'vitest/config';
-import viteConfig from './vite.config';
+import viteConfig from './vite.config.ts';
 
-// Merge with vite.config so tests run through the SAME transform pipeline as the dev/prod build.
-// In particular: the @babel/plugin-transform-async-to-generator (module="mobx", method="flow")
-// transform must apply in tests too, otherwise async store methods behave differently between
-// build and test environments, and INVARIANTS rule 14 (no runInAction in async methods) silently
-// fails in unit tests.
+// Merges vite.config so tests get the same async-to-flow transform as the build.
 export default mergeConfig(
   viteConfig,
   defineConfig({
     test: {
-      environment: 'jsdom',
+      // No DOM on purpose: a test needing window is reaching past a service.
+      environment: 'node',
       globals: true,
       include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
     },
