@@ -140,6 +140,7 @@ And in the store's own tests, inject the real service, not a mock. It is determi
 
 ## Reference
 
+- Whether and when to do this at all: [when-to-refactor](../when-to-refactor/SKILL.md)
 - Line budget that triggers the pass: INVARIANTS rule 19
 - Import direction the extraction must respect: INVARIANTS rule 1
 - The other service kind (wrapping platform dishonesty): [mocking-and-fakes](../mocking-and-fakes/SKILL.md), [browser-as-services](../browser-as-services/SKILL.md)

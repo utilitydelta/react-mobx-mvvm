@@ -51,6 +51,10 @@ render and / selects nothing`, not `smoke test 3`.
 - **Reloads race persistence.** The UI updates optimistically; the write lands later. Assert on
   something that only appears after the write before you reload, or you have written a flaky test.
 
+## Waiting for a write to land
+
+The DOM updates before persistence does. Before a reload, wait for a signal that only appears after the write: the audit log counter (`Audit log (N)`) is one, because `TODO_PERSISTED` publishes after the put. See the reload journey in `e2e/smoke.spec.ts`.
+
 ## Adding one
 
 1. Put the journey in `e2e/smoke.spec.ts`. New file only if you are adding a genuinely new surface.

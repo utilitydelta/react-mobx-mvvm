@@ -34,7 +34,7 @@ The seams. Views and stores are deliberately silent.
   measure the app, not the fake.
 - Every bus event lands on the trace as `bus.<EVENT>` via `BusNarrator`, which also traces
   `bus.zero_handlers` when a `'required'` event (see `BUS_SUBSCRIBER_POLICY` in `AppBus.ts`)
-  reaches nobody. That is INVARIANTS rule 20's silent drop, made visible at runtime.
+  reaches nobody: INVARIANTS rule 20's silent drop, made visible.
 
 `APP_METRICS` in `Metrics.ts` is the catalog: every metric name, one description line. It is
 also the type (`MetricName = keyof typeof APP_METRICS`), so an uncatalogued name is a compile
@@ -101,7 +101,7 @@ time is a bug worth a `bus.zero_handlers` trace; `'quiet-ok'` means silence is l
 ## Forbidden
 
 - Metrics or trace calls in a `*View.tsx`, or on any per-render path. Seams only. A counter
-  call is ~100ns and a few allocations (measured): fine at user-action rates, wrong per frame.
+  call is cheap at user-action rates, wrong per frame.
 - MobX `spy()`, OpenTelemetry, decorator instrumentation, a metrics server, `rate()` or any
   time-series math. Out of scope by design; INVARIANTS rule 21 forbids the same list.
 - New labels with unbounded cardinality.

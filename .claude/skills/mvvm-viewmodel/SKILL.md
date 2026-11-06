@@ -71,23 +71,31 @@ registerSingleton(TOKEN_FooStore, (r) => new FooStore(r(TOKEN_ILocalData), r(TOK
 
 Three sections, in this order: fields (private), getters (public), methods (public, arrow functions for stable `this`). Constructor between fields and getters is fine.
 
+## Optimistic writes
+
+Change the observable first, await the storage write inside try/rollback, then notify (`await this.bus.todoPersisted(...)`) after the try, outside the rollback. A throwing subscriber then rejects the action without undoing a saved write. `TodoListStore.addItem` is the shape. Two more rules keep it correct when writes overlap. The DST property in `src/views/TodoLists.dst.test.ts` found both bugs ([testing-tiers](../testing-tiers/SKILL.md)).
+
+- **One write in flight per entity, enforced by the store.** A rollback that inverts state (`this._done = !this._done`) is wrong once a second write has landed before the first settles. Guard each write method with `if (this._saving) return;`. Disabling the control in the view is not enough; the store is what tests and other callers reach. A create counts as a write: the parent calls `item.createStarted()` before the put and `item.createSettled()` after, so nobody can toggle an item whose create might still roll back.
+- **Roll back what you changed, not the world.** Restoring a snapshot of a whole array undoes every concurrent change made since. Re-insert the one item you removed at its old index, or filter out the one item you added (`TodoListStore.removeItem`, `addItem`). In a batch, settle every write with `Promise.allSettled`, re-insert only the failures (shifting each index left by the successful removals before it), toast the `ServerError`s, and re-throw the first failure of any other type.
+- **Event, then toast.** After the write lands, publish `TODO_PERSISTED` (one per item, so the audit log stays per item), then toast. Both sit outside the rollback.
+
 ## Banned in a \*Store.ts. Do not write these.
 
-| Banned                                                                                      | Why                                            | Do this instead                                                                                                           |
-| ------------------------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `public field = value`                                                                      | Anyone can mutate. INVARIANTS rule 2.          | `private _field = value` + `get field()` + a method to set it                                                             |
-| `set field(value)`                                                                          | Same problem, prettier syntax.                 | A `set` method or `init(...)`                                                                                             |
-| `useState`, `useReducer`, `useEffect`, `useContext`, `useCallback`, `useMemo`, `React.memo` | This is not a component.                       | An observable field, a getter, or `bus.subscribe(...)` in the constructor                                                 |
-| `@observable`, `@action`, `@computed`, `@injectable`, `@inject` decorators                  | The architecture has no decorators.            | `makeAutoObservable(this)` in the constructor; constructor takes plain typed deps                                         |
-| `reaction`, `autorun`, `when`                                                               | Imperative wiring outside any store.           | A `bus.subscribe(...)` or a getter feeding `observer()`                                                                   |
-| `runInAction` everywhere                                                                    | Async store methods are auto-wrapped as flows. | Use `runInAction` ONLY for mutations inside non-async callbacks that fire later (a setTimeout body, a raw event listener) |
-| `super`, `extends BaseStore`                                                                | `makeAutoObservable` breaks under inheritance. | Compose by injection. Inject a service, do not extend one                                                                 |
-| `fetch`, `axios`, raw `window.*`, `document.*`, `Date.now()`, `crypto.randomUUID()`         | Untestable.                                    | Inject `ILocalData`, `IClock`, `IIdGen`, `IDomNavigation`, `IDomKeyboard`                                                 |
-| `console.log`, `console.error` etc.                                                         | Untestable, leaks into production output.      | Inject `ILogger`, call `this.logger.<level>(...)` (INVARIANTS rule 16)                                                    |
-| `throw new Error('msg')` for an app failure                                                 | Loses type info; caller cannot discriminate.   | Throw a tagged `DomainError` subclass: `ServerError`, `ValidationError`, etc. (INVARIANTS rule 17)                        |
-| `catch (e) { console.error(e); }` and continue                                              | Silent swallowing.                             | Match with `instanceof`, handle, **re-throw the rest**                                                                    |
-| Importing a view                                                                            | Knowledge flows one way (INVARIANTS rule 1).   | Do not. Publish on the bus or let the view subscribe via its own store                                                    |
-| `resolve(...)` from the container inside a store                                            | Hidden coupling to the container.              | Inject what you need through the constructor; for per-item children, take a factory function (`() => SomeStore`)          |
+| Banned                                                                                      | Why                                            | Do this instead                                                                                                  |
+| ------------------------------------------------------------------------------------------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `public field = value`                                                                      | Anyone can mutate. INVARIANTS rule 2.          | `private _field = value` + `get field()` + a method to set it                                                    |
+| `set field(value)`                                                                          | Same problem, prettier syntax.                 | A `set` method or `init(...)`                                                                                    |
+| `useState`, `useReducer`, `useEffect`, `useContext`, `useCallback`, `useMemo`, `React.memo` | This is not a component.                       | An observable field, a getter, or `bus.subscribe(...)` in the constructor                                        |
+| `@observable`, `@action`, `@computed`, `@injectable`, `@inject` decorators                  | The architecture has no decorators.            | `makeAutoObservable(this)` in the constructor; constructor takes plain typed deps                                |
+| `reaction`, `autorun`, `when`                                                               | Imperative wiring outside any store.           | A `bus.subscribe(...)` or a getter feeding `observer()`                                                          |
+| `runInAction`, anywhere (lint bans it)                                                      | Async store methods are auto-wrapped as flows. | A callback that fires later calls an action method: `setTimeout(() => this.dismiss(id), 3500)`                   |
+| `super`, `extends BaseStore`                                                                | `makeAutoObservable` breaks under inheritance. | Compose by injection. Inject a service, do not extend one                                                        |
+| `fetch`, `axios`, raw `window.*`, `document.*`, `Date.now()`, `crypto.randomUUID()`         | Untestable.                                    | Inject `ILocalData`, `IClock`, `IIdGen`, `IDomNavigation`, `IDomKeyboard`                                        |
+| `console.log`, `console.error` etc.                                                         | Untestable, leaks into production output.      | Inject `ILogger`, call `this.logger.<level>(...)` (INVARIANTS rule 16)                                           |
+| `throw new Error('msg')` for an app failure                                                 | Loses type info; caller cannot discriminate.   | Throw a tagged `DomainError` subclass: `ServerError`, `ValidationError`, etc. (INVARIANTS rule 17)               |
+| `catch (e) { console.error(e); }` and continue                                              | Silent swallowing.                             | Match with `instanceof`, handle, **re-throw the rest**                                                           |
+| Importing a view                                                                            | Knowledge flows one way (INVARIANTS rule 1).   | Do not. Publish on the bus or let the view subscribe via its own store                                           |
+| `resolve(...)` from the container inside a store                                            | Hidden coupling to the container.              | Inject what you need through the constructor; for per-item children, take a factory function (`() => SomeStore`) |
 
 ## Checklist for a new ViewModel
 
@@ -96,9 +104,9 @@ Three sections, in this order: fields (private), getters (public), methods (publ
 3. Constructor takes plain typed parameters (interfaces, not concrete classes).
 4. Call `makeAutoObservable(this)` first. Bus subscriptions may follow.
 5. Export a `TOKEN_<Name> = token<Name>('<Name>')` constant from the same file (skip if it is a per-item transient, since those are typically resolved through a factory function, not by token).
-6. **Singleton:** register it in `src/app/di.ts` inside `ud_di`. Eager-resolve it in `src/app/main.tsx` if it must subscribe to the bus at startup.
-7. **Transient:** register with `registerTransient`. The parent takes a factory function (`() => SomeStore`) and calls `init(...)` after constructing.
-8. Write a test in `src/views/<Area>Store.test.ts`. Construct directly, mock services, assert on getters. **This is your only verification surface as an agent.** If the test passes, the behaviour works. If you cannot test it, it's in the wrong layer.
+6. **Singleton:** register it in `src/app/di.ts` inside `ud_di`. A boot-time bus subscriber also needs an eager resolve (INVARIANTS rule 20).
+7. **Transient:** register with `registerTransient`. The parent takes a factory function (`() => SomeStore`) and calls `init(...)` after constructing. `TodoListStore`'s constructor is `(bus, localData, idGen, makeItem)`.
+8. Write a test in `src/views/<Area>Store.test.ts`. Construct directly with the shipped fakes ([mocking-and-fakes](../mocking-and-fakes/SKILL.md)), assert on getters. **This is your only verification surface as an agent.** If the test passes, the behaviour works. If you cannot test it, it's in the wrong layer.
 
 ## When the store grows
 
@@ -114,8 +122,8 @@ If you cannot name the collection a thing is one-per-item-of, it is a singleton.
 ## Reference files
 
 - Composition root: `src/app/di.ts`
-- Singleton store reacting to the bus: `src/views/ThemeStore.ts`
-- Singleton store coordinating transients via the locator: `src/views/TodoListsStore.ts`
+- Singleton store reacting to the bus: `src/views/ThemeStore.ts` (saves only an explicit user choice; until then it follows the OS via `onSystemPreferenceChanged`)
+- Singleton store coordinating transients via a factory function: `src/views/TodoListsStore.ts`
 - Awaited bus consumer: `src/views/AuditLogStore.ts`
 - Transient: `src/views/transient/TodoListStore.ts`, `src/views/transient/TodoItemStore.ts`
 - Test shape: `src/views/transient/TodoListStore.test.ts`

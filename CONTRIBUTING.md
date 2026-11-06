@@ -69,7 +69,7 @@ Two MobX gotchas.
 
 **Stepping.** `makeAutoObservable` wraps every method as an action, putting two `mobx.cjs.development.js` frames between the call site and your method body. F11 lands in MobX unless the debugger skips `node_modules`: the launch configs set `skipFiles`, and the Vitest extension needs `vitest.debugExclude`, which `.vscode/settings.json` sets. Async store methods are also rewritten into MobX flows by the Babel transform in `vite.config.ts`, and that transform runs in tests too, so stepping over an `await` can land in generator plumbing. `smartStep` handles most of it.
 
-**Hovering.** A store is a Proxy, so hovering shows `Proxy(Object)` rather than your fields. Expand `[[Target]]` in the Variables view, or evaluate `toPlain()` in the Debug Console where the store has one. Inherent to MobX 6 proxies.
+**Hovering.** A store is a Proxy, so hovering shows `Proxy(Object)` rather than your fields. Expand `[[Target]]` in the Variables view, or evaluate `toPlain()` in the Debug Console where the store has one. Inherent to MobX proxies.
 
 Resist the obvious workaround of skipping `makeAutoObservable` in tests. The whole claim of this architecture is that a store test exercises the object you ship, which is why `vitest.config.ts` runs tests through the build's transform pipeline. A nicer hover is not worth that.
 
@@ -86,7 +86,7 @@ Resist the obvious workaround of skipping `makeAutoObservable` in tests. The who
 2. Write the class. Plain TypeScript, no decorators. Constructor takes plain typed dependencies.
 3. Export a `TOKEN_<Name> = token<T>('<Name>')` from the same file.
 4. Register it in `src/app/di.ts`: `registerSingleton(TOKEN_X, (r) => new X(r(TOKEN_Y), r(TOKEN_Z)))`.
-5. If it subscribes to the bus at construction and no view resolves it during initial render, add an eager `resolve(TOKEN_X)` in `src/app/main.tsx`.
+5. A singleton bus subscriber also gets an eager `resolve(TOKEN_X)` in `src/app/main.tsx`, above the publishers (INVARIANTS rule 20).
 6. Write the test next to it. Construct the class directly, mock the services it depends on, assert on the public surface.
 7. If it adds a user-visible journey, or touches a `Dom*` service, boot wiring, or persistence, add an e2e step: [writing-e2e-journeys](./.claude/skills/writing-e2e-journeys/SKILL.md).
 8. `pnpm verify`. Green is the bar.

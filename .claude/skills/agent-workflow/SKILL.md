@@ -5,9 +5,7 @@ description: How to make verifiable progress in this repo without a browser. Use
 
 # Working in this repo without a browser
 
-You are an LLM agent. You cannot drive a browser, see rendered output, or click a button and watch what happens. None of that is unique to you. The architecture in this repo is shaped so you do not need any of it to make real progress.
-
-The whole point of MVVM here is that **the ViewModel is the testable surface**. A `*Store.ts` is a plain TypeScript class. Instantiate it with mocked services, call a method, read a getter. That is a real, verifiable, repeatable check, and it gives you the same signal a human gets from clicking. Use it.
+You cannot drive a browser, see rendered output, or click a button. The architecture is shaped so you do not need to: **the ViewModel is the testable surface**. A `*Store.ts` is a plain class. Construct it with fakes, call a method, read a getter. Same signal a human gets from clicking.
 
 ## The loop
 
@@ -20,6 +18,21 @@ For any change:
 5. Surface the relevant output in your PR / change summary. Do not paraphrase. Paste it.
 
 Green, you have signal. Red, you have signal too. Read it and fix it. Do not commit broken code and hope it gets sorted out.
+
+## Adding a feature
+
+Usually new files in `src/views/` plus one line in `src/app/di.ts`:
+
+1. Pick the layer: store, service, bus event, `Dom*` wrapper, or error type. Each has a skill.
+2. Write the test alongside the code.
+3. Register it in `di.ts`. A bus subscriber needed at boot also gets an eager `resolve(...)` in `main.tsx`, above the publishers (INVARIANTS rule 20).
+4. Bind it: a view calls `useResolve(TOKEN_X)`; a store takes it as a constructor parameter.
+
+## Building a new app from this template
+
+A copy lands in a sandbox with a goal. Before code: know who the app is for (push back if the goal does not say), and grow the oracles with the app. Every store gets a test, every user-visible journey an e2e step. `src/infrastructure/` copies unchanged; `src/services/` and `src/views/` replace the todo demo.
+
+Refactor on a trigger, never mid-bugfix: [when-to-refactor](../when-to-refactor/SKILL.md). Slower oracles (`pnpm test:dst`, `pnpm test:mutation`): [testing-tiers](../testing-tiers/SKILL.md).
 
 ## Bluffs you must not commit
 
@@ -51,29 +64,26 @@ Each one is a way agents lie to themselves and the user about what they verified
 | View renders the right elements                                           | **Partially**      | The e2e suite asserts the key elements; DOM-shape tests with `@testing-library/react` remain discouraged                          |
 | Layout, colours, spacing, animations                                      | **No**             | Human review only                                                                                                                 |
 
-## Why this works in your favour
+## What a test looks like
 
-Most frontend codebases bury logic in views and hooks. To verify a change you render, mount, click, observe. That needs a browser, or at minimum jsdom plus Testing Library plus a lot of ceremony. The feedback loop is slow and the signal is noisy.
-
-This repo moves the logic out. An `addItem` test:
+Logic lives in stores, not views and hooks, so there is nothing to render. An `addItem` test:
 
 ```ts
-const list = new TodoListStore(bus, fakeServer, idGen, transientLocator);
+const makeItem = () => new TodoItemStore(bus, data);
+const list = new TodoListStore(bus, data, new SequentialIdGen(), makeItem);
 list.init('list-1', 'Groceries');
 await list.addItem('Milk');
 expect(list.items.length).toBe(1);
 expect(list.items[0]!.label).toBe('Milk');
 ```
 
-That runs in <1 second, fails loudly when it fails, and proves the behaviour. No DOM, no render, no async waiting for an effect to fire. That is the verification model you want.
-
-Every behaviour you add gets a test. The test is the proof, not the prose.
+No DOM, no render, no waiting for an effect. The test is the proof, not the prose.
 
 ## When unit tests aren't enough: the scenario test
 
-Per-store tests build their own bus and their own fakes. That is the right default and it covers most behaviour. What it cannot see is the choreography. One store publishes on the bus, a second reacts, a third persists, a fourth toasts, and none of them import each other. A unit test with its own private bus never exercises that wiring.
+Per-store tests build their own bus and fakes. They cannot see choreography: one store publishes, a second reacts, a third persists, a fourth toasts, and none import each other.
 
-So there is one integration test: `src/app/app.scenario.test.ts`. It boots the real dependency graph (`ud_di()`), swaps the leaf I/O services for in-memory fakes, and drives a full user journey through the public store API. Then it asserts the end state across every store at once: the audit log filled, the toasts stacked, the URL drove selection.
+`src/app/app.scenario.test.ts` covers that. It boots the real dependency graph (`ud_di()`), swaps the leaf I/O services for in-memory fakes, and drives a full user journey through the public store API. Then it asserts the end state across every store at once: the audit log filled, the toasts stacked, the URL drove selection.
 
 Reach for it second, after the per-store unit test, never instead of it. Write or extend a scenario test when your change spans stores: a new bus event with a new subscriber, a flow that touches persistence plus audit plus toast, a boot-ordering concern.
 
@@ -84,18 +94,14 @@ ud_di(); // the real graph
 registerSingleton(TOKEN_ILogger, () => logger); // override the leaves with fakes
 registerSingleton(TOKEN_ILocalData, () => new InMemoryLocalData());
 // ...clock, idGen, prompt, theme
-// resolve subscriber stores first, assert wiring, resolve the publisher (AppStore) last
+// resolve subscribers first, AppStore last (INVARIANTS rule 20)
 ```
 
 Resolution is lazy, so overriding a token after `ud_di()` means the real service never constructs. Everything above the leaves stays real: the bus, every store, the transient factories.
 
 ### Logs are a sensor, not just pass/fail
 
-Pass/fail says something broke; the timeline says which layer. The tooling for that ships: wire the shipped `RecordingTraceSink` + `BusNarrator` (see `boot()` in `app.scenario.test.ts`) and every bus event lands in the log in order. On a green run the default reporter stays quiet. On a red run Vitest dumps the captured console for the failing test and you get the whole story: which event fired, which store reacted, in what order. Read that timeline before you touch the code. It beats reasoning about the graph in your head.
-
-That is the loop this repo is built for: write code, run `pnpm test`, read the timeline when it fails, fix, repeat. No browser anywhere in it.
-
-The narrator, the metrics registry, and the e2e extraction of both are shipped and documented in [telemetry-as-oracle](../telemetry-as-oracle/SKILL.md): where to place a metric vs a trace line, how to read them back out of `pnpm test` and `pnpm test:e2e`, and the poll rule for e2e metric assertions.
+Pass/fail says something broke; the timeline says which layer. Wire `RecordingTraceSink` + `BusNarrator` (see `boot()` in `app.scenario.test.ts`) and every bus event lands in the log in order. Green runs stay quiet; on red, Vitest dumps the captured console for the failing test. Read that timeline before touching code. Details: [telemetry-as-oracle](../telemetry-as-oracle/SKILL.md).
 
 ## When you are tempted to skip a test
 
@@ -109,9 +115,7 @@ The narrator, the metrics registry, and the e2e extraction of both are shipped a
 
 ## Logging while debugging
 
-Inject `ILogger` into the store. Use `this.logger.debug('descriptive label', value)` inside whatever method you are wrestling with. Run `pnpm test:watch` (or `pnpm test`) and read the output. The dev log level is `info`, but `debug` surfaces in test output too if you bump the level on the silent logger.
-
-Quick pattern:
+Inject `ILogger`, call `this.logger.debug('label', value)`, and pass a real logger at debug level in the test:
 
 ```ts
 import { Logger } from '@/services/Logger';
@@ -135,9 +139,7 @@ A throw that is NOT caught anywhere in your store / service means the store is b
 
 ## The e2e suite: pass/fail you can read without eyes
 
-`pnpm test:e2e` runs the `e2e/` suite (smoke + telemetry) in a real Chromium against the production bundle (also its own CI job). It is the only oracle that exercises the real `Dom*` wrappers and real IndexedDB; every other test vouches for them via fakes. Run it when your change touches a `Dom*` service, `main.tsx` wiring, persistence, or anything a fake could lie about. You cannot watch the browser, and you do not need to: the result is the signal.
-
-Keep it smoke-shaped. A handful of journeys through the real stack plus the telemetry pins, not a second store-test layer. Behaviour still gets proven at the store (INVARIANTS rule 18); e2e proves the platform seams. What earns a step and how to write one: [writing-e2e-journeys](../writing-e2e-journeys/SKILL.md).
+`pnpm test:e2e` runs the `e2e/` suite in a real Chromium against the production bundle. It is the only oracle that exercises the real `Dom*` wrappers and IndexedDB. Run it when a change touches a `Dom*` service, `main.tsx` wiring, or persistence. Keep it smoke-shaped; behaviour is proven at the store (rule 18). See [writing-e2e-journeys](../writing-e2e-journeys/SKILL.md).
 
 ## When you genuinely need a human
 
@@ -158,9 +160,11 @@ One other case, and it is not about your change at all: `pnpm test:e2e` failing 
 - [ ] If the change spans stores or adds a bus event, a scenario test covers the choreography.
 - [ ] `pnpm verify`: green.
 - [ ] If the change touches a `Dom*` service, boot wiring, or persistence: `pnpm test:e2e` green (locally or in CI).
+- [ ] If the change adds a store action that writes storage: a matching command in the DST generator (`src/views/TodoLists.dst.test.ts`), `pnpm test:dst` green, and a pinned `GatedLocalData` test for any ordering you reasoned about ([testing-tiers](../testing-tiers/SKILL.md)).
 - [ ] If any of the change is visual / DOM / browser-only, it is explicitly flagged for human review.
 - [ ] No `console.log`, no `// TODO test this later`, no `catch (e) {}`.
-- [ ] No store left bloated: data transformations that grew during the change are extracted to stateless services ([refactoring-to-services](../refactoring-to-services/SKILL.md), INVARIANTS rule 19).
+- [ ] Store size: under ~300 lines, no action needed. Over it, the extraction comes before your next change to that store ([when-to-refactor](../when-to-refactor/SKILL.md) trigger 4).
+- [ ] Restructure and behaviour change landed in separate commits; any seam you deferred is a `SEAM:` comment ([when-to-refactor](../when-to-refactor/SKILL.md)).
 - [ ] The PR / summary pastes the relevant test output, not paraphrases.
 
 Can't tick every box? You are not done. Say so.

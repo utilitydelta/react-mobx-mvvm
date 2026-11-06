@@ -7,9 +7,7 @@ description: How to test a ViewModel (a *Store.ts class) in this repo. Use whene
 
 Construct the class with mocked dependencies. Call methods. Assert on observable state and getters. Done. No container, no DOM, no render.
 
-**For agents:** this is the entire reason the architecture exists in a form you can usefully work in. You have no browser. You cannot click. You cannot see rendered output. A ViewModel test is the closest thing to "running the app" you get, and it is enough. Every behaviour that matters lives in a store, every store gets a test, the test is the evidence. See [`agent-workflow`](../agent-workflow/SKILL.md) for the workflow loop. **If you cannot write a test for a piece of code, you wrote it in the wrong layer. Move it.**
-
-The rules are INVARIANTS.md rules 11 and 18. This skill makes them operational.
+A ViewModel test is the closest thing to running the app an agent gets, and it is enough. **Can't write a test for it? Wrong layer. Move it.** The rules are INVARIANTS.md rules 11 and 18.
 
 ## The three layers
 
@@ -50,9 +48,9 @@ describe('FooStore', () => {
 });
 ```
 
-Three blocks: arrange, act, assert. Visible at a glance. No test-specific setup file.
+Arrange, act, assert. No test-specific setup file.
 
-This skill is for per-store unit tests. They build their own bus and fakes and never touch the container. The one exception is the scenario test (`src/app/app.scenario.test.ts`), which boots the real graph through the container on purpose to exercise cross-store choreography. Use it second, after the unit test, when a change spans stores. See the `agent-workflow` skill for that loop.
+Store and service tests build their own bus and fakes and never touch the container. The composition tests (`src/app/di.test.ts`, `src/app/app.scenario.test.ts`) are the sanctioned exception to rule 11: they boot `ud_di()` with fakes at the platform leaves. Reach for them after the unit test, when a change spans stores.
 
 ## Banned in a \*Store.test.ts
 
@@ -68,36 +66,38 @@ This skill is for per-store unit tests. They build their own bus and fakes and n
 
 ## Choosing fakes
 
-| Dependency type                                                   | Fake                                                                                                                                     |
-| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Pure-data interface (`IClock`, `IIdGen`)                          | Plain object literal                                                                                                                     |
-| Has methods you want to assert call counts on                     | `vi.fn()`-backed object                                                                                                                  |
-| Small pure service (`AppBus`)                                     | Real instance (`new AppBus(new SilentLogger(), new NoopMetrics())`). The bus is small; mocking it is more work than constructing it.     |
-| `ILogger`                                                         | `new SilentLogger()` from `@/services/Logger`. Use a real `new Logger()` with `setLevel('debug')` when you genuinely need to see output. |
-| Has DOM or platform side-effects (`DomNavigation`, `DomKeyboard`) | Plain object literal stub of the interface                                                                                               |
-| Transient locator                                                 | A plain object whose `resolve` hand-constructs the expected class                                                                        |
+| Dependency type                                                   | Fake                                                                                                                                                        |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pure-data interface (`IClock`, `IIdGen`)                          | Plain object literal                                                                                                                                        |
+| Has methods you want to assert call counts on                     | `vi.fn()`-backed object                                                                                                                                     |
+| Small pure service (`AppBus`)                                     | Real instance (`new AppBus(new SilentLogger(), new NoopMetrics())`). The bus is small; mocking it is more work than constructing it.                        |
+| `ILogger`                                                         | `new SilentLogger()` from `@/services/Logger`. Use a real `new Logger()` with `setLevel('debug')` when you genuinely need to see output.                    |
+| Has DOM or platform side-effects (`DomNavigation`, `DomKeyboard`) | The shipped fake next to the real service (`InMemoryDomNavigation`, `InMemoryDomKeyboard`, ...); list in [mocking-and-fakes](../mocking-and-fakes/SKILL.md) |
+| Per-item child factory (`() => TodoItemStore`)                    | A plain function: `() => new TodoItemStore(bus, data)`                                                                                                      |
 
 Reach for a mocking library only when you need call assertion. A plain object is enough most of the time.
 
 ## Async tests
 
 - Async store methods are auto-wrapped as MobX flows (Babel transform). You can `await store.doIt()` and assert immediately afterwards; no `runInAction` needed.
-- For awaited bus events: subscribe in the test, publish via `bus.publishAndWait(...)`, await the returned promise. The handler will have run by the time the await resolves.
+- For awaited bus events: subscribe in the test, call the typed `AppBus` method that awaits (`await bus.todoPersisted(...)`). The handler has run when the await resolves.
 - For thrown `DomainError` subclasses: `await expect(store.doIt()).rejects.toBeInstanceOf(ValidationError)`. Cleanest discrimination available, and it works exactly the way it reads.
 
 ### Work the constructor started
 
 A store that loads at construction (`void this.hydrate()`) hands you no promise to await. Expose the
-in-flight state as an observable flag the view already needs, then poll it in the test:
+in-flight state as an observable state the view already needs, then poll it in the test:
 
 ```ts
 async function waitForHydration(store: XStore): Promise<void> {
-  for (let i = 0; i < 50 && store.isHydrating; i++) {
+  for (let i = 0; i < 50 && store.loadState === 'hydrating'; i++) {
     await new Promise((r) => setTimeout(r, 0));
   }
-  if (store.isHydrating) throw new Error('hydration did not finish');
+  expect(store.loadState, 'hydration did not finish').not.toBe('hydrating');
 }
 ```
+
+Make it a union (`'hydrating' | 'ready' | 'failed'`), not a boolean. A boolean has no room for the failure, and a failed load then looks like a load that never ends.
 
 Three rules. The flag is real state the view binds to, not a test hook. The loop has a bound and
 throws when it runs out, so a store that never settles fails loudly instead of hanging. Fakes are
@@ -105,6 +105,10 @@ instant, so the loop almost always exits on the first pass; the bound is there f
 
 Do not reach for fake timers, and do not export the promise just for the test. See
 `src/views/TodoListsStore.test.ts`.
+
+### Two writes at once
+
+A behaviour that depends on ordering (a write that lands while another is in flight, a failure between two successes) gets a pinned test with `GatedLocalData` from `LocalData.ts`. It queues every op until the test calls `release()` or `release(true)` to fail it, in issue order. Random exploration of orderings is the DST property's job; see [testing-tiers](../testing-tiers/SKILL.md).
 
 ## When the test is hard
 
@@ -120,7 +124,7 @@ A hard test is the design talking back to you.
 
 - **Views.** They read observables and bind handlers; there is almost nothing in one that is not better tested at the store. A rare render smoke test with `@testing-library/react` is tolerated, once, and must not grow into a habit.
 - **Tailwind classes, layout, colour.** Not the architecture's job. Human eyes.
-- **The bus's internal queue mechanics.** `EventBus.test.ts` and `OrderedEventBus.test.ts` cover the contract; that is enough.
+- **The bus's internal queue mechanics.** `EventBus.test.ts` covers the contract; that is enough.
 
 ## Checklist for a new store test
 
@@ -128,7 +132,9 @@ A hard test is the design talking back to you.
 2. One `describe` per class, one `it` per behaviour. Name the invariant the test proves.
 3. Three to six tests per store is typical. Thirty means the store is doing thirty things. Refactor.
 4. Deterministic inputs come from the shipped fakes: `FakeClock` (`Clock.ts`), `SequentialIdGen` (`IdGen.ts`), `InMemoryLocalData` / `FailingLocalData` (`LocalData.ts`).
-5. Run `pnpm test` and watch it pass.
+5. Every `catch` gets three tests: the matched failure handled, the rollback, and an unmatched failure (a `TypeError` from the fake) re-thrown.
+6. A new stateful store goes into `src/views/stores.observable.contract.test.ts`.
+7. Run `pnpm test` and watch it pass.
 
 ## Reference
 

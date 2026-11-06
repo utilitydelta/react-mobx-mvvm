@@ -17,8 +17,6 @@ The tell that this is working: the repo has **no global test setup file**. `Them
 2. **In-memory class** shipped in the same file as the real implementation.
 3. **Library-level mock** (`fake-indexeddb`, `msw`). Last resort, one file at most.
 
-If you reach for tier 3, you should be able to defend the choice in a PR comment.
-
 ## When to ship an in-memory fake (tier 2)
 
 You are adding a new service that wraps a platform API (`window.*`, `document.*`, IndexedDB, fetch, Notification, etc.). Two outputs every time, the real implementation and the fake, in the same file:
@@ -56,7 +54,7 @@ The in-memory class is part of the contract. A consumer of `IFoo` picks either i
 
 ## When to use a literal (tier 1)
 
-The service surface is small (1-3 methods), the test wants per-test setup or call assertions, or the service is used by only one test. Build the fake inline:
+No shipped fake fits, and the test wants per-test setup or call assertions. Build it inline:
 
 ```ts
 const localData: ILocalData = {
@@ -72,8 +70,6 @@ Promote to a class (tier 2) when the second test would copy the literal.
 ## When to reach for `fake-indexeddb` (tier 3)
 
 Only when the **real wrapper itself** must construct in Node. One file does: `src/app/di.test.ts` imports `fake-indexeddb/auto` so resolving the full production graph can instantiate the real `LocalData`. Every other unit test uses `InMemoryLocalData`, and the real wrapper's actual behaviour against real IndexedDB is proven by the e2e smoke suite (`e2e/smoke.spec.ts`) in a real browser.
-
-That is one file, with one purpose. The rest of the test suite ignores `fake-indexeddb` entirely.
 
 ## Banned
 
@@ -97,27 +93,22 @@ If a test feels like it needs a library-level mock, stop and answer in order:
 2. **Should a `Dom*` service already exist for this?** Probably yes. Add it. Wrap the platform at the smallest useful interface.
 3. **Do I need the real wrapper tested?** If yes, that is one integration test in one file using tier 3. Every other test stays on tier 1 or 2.
 
-Most of the time the answer is "extract the service". The architecture is built for that move.
-
-## Where to put the fake
-
-Always in the same file as the real implementation. `LocalStorage.ts` exports `LocalStorage` and `InMemoryLocalStorage`. `Logger.ts` exports `Logger` and `SilentLogger`. `DomTheme.ts` exports `DomTheme` and `InMemoryDomTheme`. The two evolve together. If the interface changes, both update in one diff.
-
-Do not put fakes in `__mocks__/` or `test-helpers/`. They are part of the service's contract, not a test-only concern.
-
 ## The shipped fakes
 
-Every platform-wrapping service exports its fake from the same file. Use these before writing a literal:
+Every platform-wrapping service exports its fake from the same file, never from `__mocks__/` or `test-helpers/`. Use these before writing a literal:
 
-| Real                    | Fake                                    | Notes                                                                               |
-| ----------------------- | --------------------------------------- | ----------------------------------------------------------------------------------- |
-| `LocalData` (IndexedDB) | `InMemoryLocalData`, `FailingLocalData` | `FailingLocalData` rejects every write with `ServerError`; exercises rollback paths |
-| `Clock`                 | `FakeClock`                             | Monotonic timestamps from a seed, zero latency                                      |
-| `IdGen`                 | `SequentialIdGen`                       | `id-1`, `id-2`, ... prefix configurable                                             |
-| `LocalStorage`          | `InMemoryLocalStorage`                  | Map-backed                                                                          |
-| `DomTheme`              | `InMemoryDomTheme`                      | Includes a `triggerSystemChange` test helper                                        |
-| `DomPrompt`             | `InMemoryDomPrompt`                     | Set `next` to script the answer; `asked` records questions                          |
-| `Logger`                | `SilentLogger`                          | Quiet by default; assert call counts when you care                                  |
+| Real                    | Fake                                                      | Notes                                                                                                                                                        |
+| ----------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `LocalData` (IndexedDB) | `InMemoryLocalData`, `FailingLocalData`, `GatedLocalData` | `FailingLocalData` rejects every write with `ServerError`; `GatedLocalData` holds each op until `release()` or `release(true)`, to pin an exact interleaving |
+| `Clock`                 | `FakeClock`                                               | Monotonic timestamps from a seed, zero latency                                                                                                               |
+| `IdGen`                 | `SequentialIdGen`                                         | `id-1`, `id-2`, ... prefix configurable                                                                                                                      |
+| `LocalStorage`          | `InMemoryLocalStorage`                                    | Map-backed                                                                                                                                                   |
+| `DomTheme`              | `InMemoryDomTheme`                                        | Includes a `triggerSystemChange` test helper                                                                                                                 |
+| `DomPrompt`             | `InMemoryDomPrompt`                                       | Set `next` to script the answer; `asked` records questions                                                                                                   |
+| `DomNavigation`         | `InMemoryDomNavigation`                                   | Construct with an initial path; publishes `URL_CHANGED` like the real one; counts `reloads`                                                                  |
+| `DomKeyboard`           | `InMemoryDomKeyboard`                                     | `press(key, mods)` publishes `KEY_DOWN` once `start()` ran                                                                                                   |
+| `DomUnhandledErrors`    | `InMemoryDomUnhandledErrors`                              | `report(error)` delivers an error like an unhandled rejection                                                                                                |
+| `Logger`                | `SilentLogger`, `CaptureLogger`                           | `SilentLogger` discards; `CaptureLogger` records to `lines` and prints, so a red run shows the timeline                                                      |
 
 ## Reference
 

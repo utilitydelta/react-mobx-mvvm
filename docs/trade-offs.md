@@ -4,12 +4,12 @@ No free lunch here. This is the version with no marketing in it.
 
 ## Where this pattern wins
 
-- **Components stay small.** 20-30 lines. They resolve a store, read properties, call methods.
+- **Components stay small.** The demo's views run 30 to 60 lines. They resolve a store, read properties, call methods.
 - **Business logic is testable without a DOM.** Construct the class with mocked services, call a method, assert. Every store in this repo has a test. None of them mount anything.
 - **Fine-grained reactivity for free.** `observer()` re-renders only the parts that read changed observables. No `useCallback`, no `useMemo`, no `React.memo` taxonomy.
-- **DI without decorators, without metadata reflection, without a third-party container.** A ~50-line `container.ts`. Classes are POCOs. The composition root is the dependency graph, visible at a glance.
+- **DI without decorators, without metadata reflection, without a third-party container.** A small `container.ts`. Classes are POCOs. The composition root is the dependency graph, visible at a glance.
 - **Async is async/await.** No thunks, sagas, query keys, invalidation rules.
-- **Browser APIs as services.** A ~40-line `Dom*` service replaces a routing library and a keyboard library. Same testability, no version churn.
+- **Browser APIs as services.** A short `Dom*` service replaces a routing library and a keyboard library. Same testability, no version churn.
 
 ## Where this pattern loses
 
@@ -17,7 +17,7 @@ No free lunch here. This is the version with no marketing in it.
 
 Most React/TypeScript candidates know hooks, Context, Zustand, React Query, and increasingly Server Components. They do not know MobX, do not know constructor-injected services, do not know how to test a ViewModel as a POCO. The .NET background that makes this pattern feel natural is not a profile teams hire often.
 
-Expect multi-week ramp-up per new hire. Internal docs (`INVARIANTS.md`, this folder, the skills under `.claude/skills/`) are the only authoritative source; external blog posts mostly do not exist.
+Expect real ramp-up per new hire. Internal docs (`INVARIANTS.md`, this folder, the skills under `.claude/skills/`) are the only authoritative source; external blog posts mostly do not exist.
 
 ### 2. MobX is unfashionable in 2026
 

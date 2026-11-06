@@ -58,10 +58,10 @@ Forbidden:
 - `@observable`, `@action`, `@computed` decorators on fields or methods.
 - `reaction`, `autorun`, `when`, `onBecomeObserved`, `onBecomeUnobserved`.
 - `flow`, `transaction`, `untracked`, `keepAlive`, `comparer` overrides.
-- `runInAction` everywhere as a habit. Use it only for the one case it is for: mutations inside a non-async callback that fires later, e.g. a `setInterval` body or a raw DOM event listener.
+- `runInAction`, anywhere. Async store methods are flows already (rule 14). A callback that fires later (a `setTimeout` body, a raw listener) calls an action method on the store instead: `setTimeout(() => this.dismiss(id), 3500)`. Reaching for `runInAction` means the mutation is in the wrong place.
 - `mobx-state-tree`, `mobx-utils`, `mobx-react` (the old class-component variant). `mobx` + `mobx-react-lite` only.
 
-Why: MobX is a large library. 90% of it is escape hatches. The escape hatches let you write code that works but nobody else on the team can reason about. The whole point of this architecture: a reader sees `makeAutoObservable(this)` and `observer(...)` and knows everything about how reactivity is wired. Hold that line.
+Why: most of MobX is escape hatches. They let you write code that works but nobody else on the team can reason about. The whole point of this architecture: a reader sees `makeAutoObservable(this)` and `observer(...)` and knows everything about how reactivity is wired. Hold that line.
 
 ## 4. ViewModels are flat. No inheritance.
 
@@ -86,21 +86,21 @@ Forbidden:
 - Mixing the two: a singleton resolved through a transient factory yields a fresh instance per call and orphans subscribers.
 - A transient that lives forever. If it outlives the item it represents, you have a leak.
 
-## 6. No hooks for app state
+## 6. No React hooks. Anywhere.
 
-React hooks are for the runtime concerns of a leaf presentational component: focus, an input's open flag, an animation frame. They are not for application state, async, or business logic.
+Not for app state, not for a draft, not for a focus ref, not in a reusable primitive. Every piece of state a view shows lives on a store, where a test can reach it. That is the whole point of the architecture: a hook is state and behaviour only a render can observe.
 
-Forbidden inside `src/views/`:
+- A form's draft and its field error are store fields (`TodoListStore.draft`, `fieldError`, `submitDraft`).
+- Edit mode and its draft are store fields (`TodoItemStore.editing`, `draft`).
+- Focus on mount is the `autoFocus` attribute. Anything more is a `Dom*` service the store calls.
+- Startup work runs in a store constructor, eager-resolved in `main.tsx`. Never `useEffect`.
+- Data comes from `useResolve(TOKEN)`, which is a plain container lookup, not a hook (no React import). Never `useContext`.
+- `observer()` is the re-render boundary. No `useCallback`, `useMemo` or `React.memo`.
+- A reusable presentational piece (button, card, dialog) is a plain function component: props in, callbacks out, no state. If it needs state, that state belongs to the store of the view that uses it.
 
-- `useState`, `useReducer` for app state.
-- `useEffect` for app lifecycle. Subscribe in the store constructor instead, eager-resolve in `main.tsx` if you need it to run at startup.
-- `useContext` for app data. Inject through the container.
-- `useCallback`, `useMemo`, `React.memo`. `observer()` is the re-render boundary. Reach for these and you have either wrapped the wrong thing in `observer()` or moved logic into the view that does not belong there.
-- `fetch`, `axios`, or any network call. Network is a service, called from a store method.
+Forbidden in `src/`: every React hook (`useState`, `useReducer`, `useEffect`, `useLayoutEffect`, `useContext`, `useRef`, `useCallback`, `useMemo`, `useSyncExternalStore`, `use`, and the rest), whether imported or called as `React.useX`. ESLint enforces it everywhere. Also forbidden in views: `fetch`, `axios`, or any network call. Network is a service, called from a store method.
 
-A carve-out is reserved for `src/components/` (small, stateless, presentational primitives) if you later add one. Plain React hooks for internal widget state are fine there. The moment a component reads an app store, it has become a view and moves to `src/views/`. The current repo has no `src/components/`; every UI file is a `*View.tsx` under `src/views/`.
-
-Also banned inside `*Store.ts` (related rule): **direct reads/writes of `window.*`, `document.*`, `localStorage`, `sessionStorage`, `indexedDB`, `navigator.*`, `matchMedia`, raw `fetch`, raw `Date.now()`, raw `crypto.randomUUID()`, raw `window.prompt`/`alert`/`confirm`.** All of these are platform APIs. Wrap them in a thin `Dom*` / `I<Capability>` service with a tiny domain interface, ship an in-memory fake alongside the real implementation, and inject the service. Stores that go around this rule end up needing global jsdom stubs. A global stub is a code smell, not a fix. See [.claude/skills/mocking-and-fakes/SKILL.md](./.claude/skills/mocking-and-fakes/SKILL.md).
+Also banned inside `*Store.ts` (related rule): **direct reads/writes of `window.*`, `document.*`, `localStorage`, `sessionStorage`, `indexedDB`, `navigator.*`, `matchMedia`, raw `fetch`, raw `Date.now()`, raw `crypto.randomUUID()`, raw `window.prompt`/`alert`/`confirm`.** All of these are platform APIs. Wrap them in a thin `Dom*` / `I<Capability>` service with a tiny domain interface, ship an in-memory fake alongside the real implementation, and inject the service. Stores that go around this rule end up needing global stubs. A global stub is a code smell, not a fix. `pnpm test` runs in plain Node with no DOM at all, so a store that reaches for `window` fails its test with a `ReferenceError`. See [.claude/skills/mocking-and-fakes/SKILL.md](./.claude/skills/mocking-and-fakes/SKILL.md).
 
 ## 7. The dependency graph is a DAG
 
@@ -124,27 +124,21 @@ Forbidden:
 - Importing a store into a service to call it. That is an upward edge (rule 1) and a cycle vector.
 - Using the bus as a glorified function call between two objects that already know about each other. It just hides the dependency.
 
-## 9. Bus dispatch: pick the right method for the guarantee you need
+## 9. Bus dispatch: pick the mode for the guarantee you need
 
-The default `EventBus<TEvents>` has three dispatch methods plus two ergonomics. Pick per call site, based on what the calling code depends on.
+`EventBus<TEvents>` has two dispatch modes. Pick per call site, based on what the calling code depends on.
 
-- `publish(event, data)`: fire and forget. Handlers run, errors are logged, the publisher continues immediately. No ordering guarantee with respect to anything else. Right for pure notifications: theme changed, toast shown, "another tab updated".
-- `publishAndWait(event, data)`: awaited, **parallel**. The publisher awaits every handler's promise via `Promise.all`. Right when the next step depends on every handler having finished, but handlers do not read each other's effects.
-- `publishSequentially(event, data)`: awaited, **serial in subscription order**. The publisher awaits handler N before starting handler N+1. Right when one handler's effect must be visible to the next handler. First throw stops the chain.
+- `publish(event, data)`: fire and forget. Handlers run, a throwing handler is logged, the publisher continues. Right for pure notifications: theme changed, toast shown.
+- `publishAndWait(event, data)`: awaited, **parallel** (`Promise.all`). The first handler failure rejects the publisher. Right when the next step depends on every handler having finished.
 
-Plus:
-
-- `subscribe(event, handler, { signal })`: the `AbortSignal` option auto-unsubscribes on abort. Use whenever a subscriber's lifetime is shorter than the bus's (transient stores, scoped flows).
-- `once(event, handler)`: handler fires once, then unsubscribes itself before invoking (re-entry safe).
-
-For strict global FIFO across publishes, where no event starts before the previous one's handlers complete, use `OrderedEventBus<TEvents>` (separate class, same subscribe surface). It is opt-in because the trade-off is significant: a slow handler blocks every other event. The demo `AppBus` uses the default `EventBus`. Reach for `OrderedEventBus` when handler order across events matters more than throughput.
+`subscribe(event, handler)` returns an `EventSubscription`; call `unsubscribe()` when the subscriber's life ends. Stores never call `publish` directly: `AppBus` exposes typed methods (`toast()`, `todoPersisted()`) that pick the mode.
 
 Forbidden:
 
-- Calling `publish` from a flow that depends on handler completion. That is the silent race the architecture exists to surface and you are reintroducing it.
-- Using `publishAndWait` when handler B reads handler A's effect. Promise.all parallelism breaks the read. Use `publishSequentially`.
-- Adding a fourth dispatch mode to `EventBus`. Three is the budget. If your need is "globally ordered", that is what `OrderedEventBus` exists for. If your need is "per-aggregate ordered", that is a different data structure entirely. Have the design conversation first.
-- A transient subscriber that does not pass an `AbortSignal` or unsubscribe in its disposal. Memory leak.
+- Calling `publish` from a flow that depends on handler completion. That is the silent race the architecture exists to surface.
+- Using `publishAndWait` when handler B reads handler A's effect. The handlers run in parallel. Have the design conversation first.
+- Adding a dispatch mode to `EventBus` without that conversation.
+- A transient subscriber that does not unsubscribe when its item goes away. Memory leak.
 
 ## 10. Tokens are branded symbols. One per interface or store.
 
@@ -159,14 +153,16 @@ Forbidden:
 
 A test arranges by `new`ing the class with mocked dependencies (including any per-item factory functions), acts by calling a method, asserts on observable state and getters. That is the whole test.
 
-Forbidden:
+Forbidden in store and service tests:
 
-- `resolve(...)` from the container in a test.
-- `register*` in a test setup. Tests build their own object graphs explicitly.
+- `resolve(...)` from the container.
+- `register*` in test setup. Tests build their own object graphs explicitly.
 - `render`, `renderHook`, `act()`, `@testing-library/*` for testing a `*Store`. If your test needs them, the logic is in the wrong layer.
 - Reaching into private fields under test. Test the public surface (getters and methods).
 
 If a store is hard to test in isolation, the store is doing too much or reaching past its dependencies. Fix the store, not the test.
+
+The sanctioned exception: `src/app/di.test.ts` and `src/app/app.scenario.test.ts` are composition tests. They boot `ud_di()` with fakes at the platform leaves to prove the wiring.
 
 ## 12. Browser APIs are services. No router, no keyboard library, no toast library.
 
@@ -178,7 +174,7 @@ Forbidden:
 - Toast libraries, dialog libraries, keyboard shortcut libraries, drag-drop libraries that come with their own state model and React hooks.
 - Reading `window.*` or `document.*` directly from a `*Store` or a `*View`. Go through the service.
 
-Why: the browser already exposes these capabilities. A ~40-line `Dom*` service is more testable than a 30k-line library and never falls out of date.
+Why: the browser already exposes these capabilities. A short `Dom*` service is more testable than a library and never falls out of date.
 
 ## 13. Composition root is `src/app/di.ts`. Nothing else registers.
 
@@ -192,13 +188,13 @@ Forbidden:
 
 ## 14. Async store methods do not need `runInAction`
 
-Async methods on a `*Store` are auto-wrapped as MobX flows by a Babel transform (`@babel/plugin-transform-async-to-generator` with `module: "mobx", method: "flow"`, in `vite.config.ts`). Mutations after an `await` inside an async store method are tracked.
+Every async function under `src/` is compiled to a MobX flow by a Babel transform (`@babel/plugin-transform-async-to-generator` with `module: "mobx", method: "flow"`, in `vite.config.ts`). Store methods are the ones that need it: mutations after an `await` are tracked. Services get it too, harmlessly.
 
-You still need `runInAction` for mutations inside a non-async callback that fires later (a `setInterval` body, a `new EventSource(...)` `onmessage`, a raw DOM event listener not wired through `Dom*`).
+A non-async callback that fires later (a `setInterval` body, an `EventSource` `onmessage`, a raw listener not wired through `Dom*`) calls an action method on the store. `makeAutoObservable` already made every method an action, so `runInAction` is never needed, and lint bans it.
 
 Forbidden:
 
-- Sprinkling `runInAction` everywhere "just in case". Signals "I do not understand the rule" and adds noise.
+- `runInAction` anywhere (rule 3). Lint catches it.
 - Removing the babel plugin without rewriting every async store method to use `runInAction` after every `await`. The plugin is load-bearing, and it fails silently: nothing else in `pnpm verify` notices. `src/app/asyncFlow.contract.test.ts` is the guard that it ran. Keep it green.
 
 ## 15. Honest scope
@@ -216,7 +212,7 @@ If your product needs any of those, this is the wrong pattern. Use the pattern y
 
 ## 16. Logging goes through `ILogger`. No bare `console.*`.
 
-Every store and service that logs takes `ILogger` (`src/services/Logger.ts`) in its constructor. Production log level is `error`; dev is `info`. Tests get a `SilentLogger` (also in `Logger.ts`) so the test output stays clean and so call counts can be asserted when you care.
+Every store and service that logs takes `ILogger` (`src/services/Logger.ts`) in its constructor. Production log level is `error`; dev is `info`. Tests get a `SilentLogger` (also in `Logger.ts`) to keep output clean, or a `CaptureLogger` when they assert on what was logged.
 
 Forbidden:
 
@@ -228,9 +224,7 @@ The one allowed exception: `EventBus` accepts a `BusLogger` defaulting to `conso
 
 ## 17. Errors are tagged classes. Discriminate with `instanceof` and re-throw the rest.
 
-Every app error extends `DomainError` (`src/domain/errors.ts`): `ServerError`, `ValidationError`, `ConflictError`, `NotFoundError`, `InvariantError`. Each carries a literal `tag` for serialisation and a real prototype chain for `instanceof`.
-
-Throw is the default. `Result<T, E>` is opt-in for the rare case where the type contract is the point (multi-field validator, parser). Don't reach for it reflexively.
+Every app error extends `DomainError` (`src/domain/errors.ts`): `ServerError`, `ValidationError`, `InvariantError`. Each carries a literal `tag` (which also sets `name`) and a real prototype chain for `instanceof`. Failures are thrown; there is no `Result` type.
 
 Forbidden:
 
@@ -240,20 +234,20 @@ Forbidden:
 - `catch (e: any)`. TS 5+ defaults to `unknown`; `any` defeats discriminated narrowing.
 - A catch block that handles "everything". Match the specific class with `instanceof`, handle it, **re-throw anything you did not match**.
 - Returning `null` or `undefined` to mean "failed". Loses the reason.
-- Wrapping a `throw` in `Result.err(...)` reflexively. Pick one mechanism per function.
 - `Promise.catch(() => {})`. Same as swallowing.
-- Pulling in `fp-ts`, `neverthrow`, `ts-results`, or any error-monad library. The minimal `Result` in `errors.ts` is enough.
+- Pulling in `fp-ts`, `neverthrow`, `ts-results`, or any error-monad library.
 - Logging an error without surfacing it to the user (no toast, no inline message). The user must know.
 
 Where errors are caught:
 
 - **Store** catches `ServerError` (and similar technical failures it can roll back from), then toasts.
-- **View** catches `ValidationError` and renders inline against the field that produced it.
-- **`ErrorBoundaryView`** catches the rest. This is the safety net, not the design.
+- **The store that owns the form** catches `ValidationError` and exposes it as a `fieldError` getter; the view renders it inline. `TodoListStore.submitDraft` is the example.
+- **Anything re-thrown** from an action or handler ends as an unhandled rejection. `DomUnhandledErrors` (window `unhandledrejection` and `error`) hands it to `AppStore`, which logs it and toasts. This is the safety net, not the design.
+- **`ErrorBoundaryView`** catches render-phase throws only. React error boundaries never see promise rejections.
 
 Use `invariant(condition, message)` from `errors.ts` instead of `if (!x) throw new Error(...)`.
 
-Full doctrine: `.claude/skills/error-handling/SKILL.md`; runtime mechanics in `.claude/skills/logging-and-errors/SKILL.md`.
+Full doctrine, logging included: `.claude/skills/error-handling/SKILL.md`.
 
 ## 18. If you cannot test a behaviour as a `*Store`, it is in the wrong layer
 
@@ -267,10 +261,10 @@ Forbidden:
 - Shipping a behaviour without a test for it. "Obvious" is how bugs ship.
 - Wrapping the whole test body in try/catch to make it pass. If the test legitimately throws, the code is wrong or the test is wrong; fix one of them.
 - Claiming a feature is done after editing only a view. The feature lives in a store. If you did not touch a `*Store.ts`, you did not add a feature; you adjusted presentation.
-- Verifying via "render in jsdom and inspect the DOM". That is the wrong tool, and it is slower and less reliable than asserting on the store. Reserve `@testing-library/react` for the rare view-only smoke test, and even then prefer not to.
+- Verifying via "render in jsdom and inspect the DOM". The unit suite runs in plain Node, with no DOM to render into, on purpose. Assert on the store. What only a browser can show belongs in `e2e/`.
 - Claiming the UI works without evidence from a real browser. The CI-run Playwright `e2e/` suite (smoke + telemetry, `pnpm test:e2e`) proves the production bundle boots and the real platform seams hold; an agent can read its pass/fail without watching it. It complements the store test, never replaces it. Anything visual beyond those journeys: say so plainly and mark it for human review. Do not bluff.
 
-Corollary: if a change feels untestable, the design is wrong, not the testing model. Extract the side-effect behind an injected service, fake the service, test the store. See `Clock`, `IdGen`, `LocalData`, `DomNavigation`, `DomKeyboard`, `DomPrompt` for the pattern.
+Corollary: if a change feels untestable, the design is wrong, not the testing model. Extract the side-effect behind an injected service, fake the service, test the store. See `Clock`, `IdGen`, `LocalData`, `DomNavigation`, `DomKeyboard`, `DomPrompt`, `DomUnhandledErrors` for the pattern.
 
 LLM-agent specifics: see `CLAUDE.md` at the repo root and `.claude/skills/agent-workflow/SKILL.md`.
 
@@ -280,7 +274,7 @@ A `*Store` reads like a class of fields, getters, and methods. A `*View` reads l
 
 Concretely:
 
-- A store of ~150 lines is large. ~300 is a problem. Split it or move work into a service. The move recipe, and the balance that stops it becoming confetti, is [.claude/skills/refactoring-to-services/SKILL.md](./.claude/skills/refactoring-to-services/SKILL.md).
+- A store of ~150 lines is large. ~300 is a problem. Split it or move work into a service. When to pay it down is [.claude/skills/when-to-refactor/SKILL.md](./.claude/skills/when-to-refactor/SKILL.md); the move recipe, and the balance that stops it becoming confetti, is [.claude/skills/refactoring-to-services/SKILL.md](./.claude/skills/refactoring-to-services/SKILL.md).
 - A view of ~30 lines is normal. ~80 is a problem. It has logic that belongs in the store.
 - A method on a store reads top-to-bottom. No nested helper closures that mutate observables. If a method needs a helper, the helper is a private method on the same class.
 - No annotation-per-property ceremony. `@observable` on every field, `@computed` on every getter, an `OnPropertyChanged("Foo")` call after every set: that was the C# MVVM nightmare and it is exactly what this whole architecture avoids. `makeAutoObservable(this)` does the work; do not add ceremony back.
@@ -295,10 +289,10 @@ The container is lazy. A `*Store` subscribes in its constructor (rule 8), but th
 Forbidden:
 
 - A singleton bus subscriber that is not eager-resolved in `src/app/main.tsx`. Subscribing in the constructor is necessary but not sufficient; the constructor has to run before the first publish.
-- `publish` / `publishAndWait` / `publishSequentially` from a constructor whose subscribers are not already alive. Default to publishing from a method, after boot. The one sanctioned exception is a publisher that `main.tsx` eager-resolves _after_ its subscribers and after the boot check. For example, `AppStore`'s constructor calls `nav.start()`, which emits the initial `URL_CHANGED`. That is safe only because of the resolve order below; it is not a license to publish from any constructor.
+- `publish` / `publishAndWait` from a constructor whose subscribers are not already alive. Default to publishing from a method, after boot. The one sanctioned exception is a publisher that `main.tsx` eager-resolves _after_ its subscribers and after the boot check. For example, `AppStore`'s constructor calls `nav.start()`, which emits the initial `URL_CHANGED`. That is safe only because of the resolve order below; it is not a license to publish from any constructor.
 - Adding a bus event without classifying it in `BUS_SUBSCRIBER_POLICY` (`src/services/AppBus.ts`). The compiler enforces this; `BOOT_REQUIRED_SUBSCRIBERS` (`src/app/bootSubscribers.ts`) derives from the same map, so one classification feeds both the boot check and the runtime zero-handler alarm (rule 21).
 
-`main.tsx` eager-resolves the `BusNarrator` first (so constructor-time publishes are narrated), then the subscriber stores, then calls `assertBootSubscribers(..., 1)` (the offset discounts the narrator's own subscriptions), then resolves the publisher (`AppStore`) last. So a construction-time emit lands on live handlers, and a missing handler throws `InvariantError` at boot instead of dropping events at runtime. `di.test.ts` proves the production eager-resolve set satisfies it. Why a targeted list and not a blanket "zero handlers" warning, and why no transient subscriber in the demo: see [.claude/skills/event-bus-usage/SKILL.md](./.claude/skills/event-bus-usage/SKILL.md).
+`main.tsx` eager-resolves the `BusNarrator` first (so constructor-time publishes are narrated), then the subscriber stores, then calls `assertBootSubscribers(..., 1)` (the offset discounts the narrator's own subscriptions), then resolves the publisher (`AppStore`) last. So a construction-time emit lands on live handlers, and a missing handler throws `InvariantError` at boot instead of dropping events at runtime. `di.test.ts` proves the production eager-resolve set satisfies it.
 
 ## 21. Telemetry lives at the seams, described in one place
 
@@ -308,7 +302,7 @@ Instrumentation goes where the app crosses a seam: bus publishes, service I/O. E
 
 Forbidden:
 
-- Metric or trace calls in a `*View.tsx` or on any per-render path. Seams only. A counter call costs ~100ns and a few allocations: fine per user action, wrong per frame.
+- Metric or trace calls in a `*View.tsx` or on any per-render path. Seams only. A counter call is cheap per user action, wrong per frame.
 - MobX `spy()`, OpenTelemetry, decorator instrumentation, a metrics server, time-series math.
 - A label whose value set is unbounded (ids, user input, timestamps).
 - Instrumenting the in-memory or failing fakes. Tests measure the app, not the fake.

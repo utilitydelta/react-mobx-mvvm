@@ -1,159 +1,82 @@
 ---
 name: di-registration
-description: How to register a new service or store in the DI container (src/app/di.ts). The container is a hand-rolled ~50-line module in src/infrastructure/container.ts. No decorators, no metadata reflection, no third-party container.
+description: How to register a new service or store in the DI container (src/app/di.ts). The container is a small hand-rolled module in src/infrastructure/container.ts. No decorators, no metadata reflection, no third-party container.
 ---
 
 # DI registration
 
-Every registration happens in one function, `ud_di()`, in `src/app/di.ts`. Nothing else registers, anywhere.
-
-Full prose: [docs/architecture.md](../../../docs/architecture.md) (DI section). This skill is the actionable subset.
-
-## The shape
+Every registration happens in `ud_di()` in `src/app/di.ts`. Nothing else registers. Each line is one node in the dependency graph; reading `di.ts` is reading the graph.
 
 ```ts
-// src/app/di.ts
 registerSingleton(TOKEN_ILogger, () => new Logger());
-registerSingleton(TOKEN_IAppBus, (r) => new AppBus(r(TOKEN_ILogger), r(TOKEN_IMetrics)));
-registerSingleton(
-  TOKEN_ILocalData,
-  (r) => new LocalData(r(TOKEN_IClock), r(TOKEN_ILogger), r(TOKEN_IMetrics)),
-);
+registerSingleton(TOKEN_AppBus, (r) => new AppBus(r(TOKEN_ILogger), r(TOKEN_IMetrics)));
+registerSingleton(TOKEN_IAppBus, (r) => r(TOKEN_AppBus)); // interface token aliases the concrete one
 registerTransient(
   TOKEN_TodoItemStore,
   (r) => new TodoItemStore(r(TOKEN_IAppBus), r(TOKEN_ILocalData)),
 );
 ```
 
-Each line is one node in the dependency graph. Reading `di.ts` is reading the graph.
+`TOKEN_AppBus`, `TOKEN_Trace` and `TOKEN_MetricsRegistry` are concrete tokens for the composition root, which needs the wiring-only surface (`handlerCount`, `addSink`). The interface tokens alias them, so stores still see only the interface.
 
 ## Tokens
 
-Built with `token<T>()` from `@/infrastructure/container`. The token is branded, so `resolve` returns the right type without a cast.
+`token<T>('Name')` from `@/infrastructure/container`, declared in the same file as the type. Branded, so `resolve` returns `T` without a cast. `TOKEN_I<Name>` for interfaces, `TOKEN_<Name>` for stores and concrete classes.
 
-```ts
-// src/services/Foo.ts
-import { token } from '@/infrastructure/container';
+## Lifetimes
 
-export interface IFoo {
-  bar(): void;
-}
+- **Singleton** (`registerSingleton`): one instance for the app lifetime. The default.
+- **Transient** (`registerTransient`): fresh instance per `resolve`. For per-item state. Can't name the collection it is one-per-item-of? Singleton.
 
-export const TOKEN_IFoo = token<IFoo>('IFoo');
-
-export class Foo implements IFoo {
-  bar(): void {
-    /* ... */
-  }
-}
-```
-
-Convention: `TOKEN_I<Name>` for interface tokens, `TOKEN_<Name>` for store tokens (no interface). Always declared in the same file as the type they represent.
-
-## Singleton vs transient
-
-- **Singleton.** `registerSingleton(token, factory)`. One instance for the app lifetime. The default.
-- **Transient.** `registerTransient(token, factory)`. Fresh instance every `resolve` call. For per-item state.
-
-Can't name the collection a thing is one-per-item-of? Then it is a singleton.
+`useResolve` is a plain singleton lookup, not a hook, and throws for a transient token. A view gets a per-item store as a prop from its parent.
 
 ## Per-item factories
 
-A parent store that needs to create N transients takes a factory function in its constructor. The composition root wires it up:
+A parent that creates N transients takes a factory function `() => Child`. The composition root wires it:
 
 ```ts
-registerSingleton(
-  TOKEN_TodoListsStore,
+registerTransient(
+  TOKEN_TodoListStore,
   (r) =>
-    new TodoListsStore(
-      r(TOKEN_IAppBus),
-      r(TOKEN_IIdGen),
-      r(TOKEN_IDomNavigation),
-      r(TOKEN_IDomPrompt),
-      r(TOKEN_ILocalData),
-      () => resolve(TOKEN_TodoListStore), // factory for each new list
+    new TodoListStore(r(TOKEN_IAppBus), r(TOKEN_ILocalData), r(TOKEN_IIdGen), () =>
+      resolve(TOKEN_TodoItemStore),
     ),
 );
 ```
 
-In the store, the factory is just a typed callable:
+Tests pass a plain function: `const makeItem = () => new TodoItemStore(bus, data);`.
+
+## Eager resolution at startup (INVARIANTS rule 20)
+
+A singleton that subscribes in its constructor and is not resolved by a view at first render needs an eager `resolve(...)` in `src/app/main.tsx`. Order matters: the bus drops a publish with zero handlers silently. `AppStore`'s constructor calls `nav.start()`, which publishes `URL_CHANGED`; resolved before its subscribers, that event vanishes and the bug shows only on a deep link or hard refresh.
 
 ```ts
-export type TodoListFactory = () => TodoListStore;
-
-export class TodoListsStore {
-  constructor(
-    /* ... */
-    private makeList: TodoListFactory,
-  ) {}
-
-  addList = async (name: string): Promise<void> => {
-    const list = this.makeList();
-    list.init(/* ... */);
-    // ...
-  };
-}
-```
-
-In tests, you pass a plain function that constructs the transient with whatever fakes you want:
-
-```ts
-const makeList = () => new TodoListStore(bus, data, idGen, () => new TodoItemStore(bus, data));
-const lists = new TodoListsStore(bus, idGen, nav, prompt, data, makeList);
-```
-
-## Eager resolution at startup
-
-Some singletons must subscribe to bus events at startup, before any view resolves them. Those get an eager `resolve(...)` line in `src/app/main.tsx`:
-
-```ts
-// Narrator first: constructor-time publishes land on the trace timeline.
-resolve(TOKEN_BusNarrator);
-
-// Subscribers next.
-resolve(TOKEN_ThemeStore);
+resolve(TOKEN_BusNarrator); // first: constructor-time publishes reach the trace
+resolve(TOKEN_ThemeStore); // subscribers next
 resolve(TOKEN_ToastStore);
 resolve(TOKEN_AuditLogStore);
 resolve(TOKEN_TodoListsStore);
-
-// Assert wiring before any publisher runs. The offset discounts the narrator's subscriptions.
-assertBootSubscribers(resolve(TOKEN_IAppBus) as AppBus, undefined, 1);
-
-// Publishers last: AppStore's constructor calls nav.start(), which publishes URL_CHANGED.
-resolve(TOKEN_AppStore);
+assertBootSubscribers(resolve(TOKEN_AppBus), undefined, 1); // offset discounts the narrator
+resolve(TOKEN_AppStore); // publishers last
 ```
 
-Rule: if the constructor calls `bus.subscribe(...)` and no view resolves the store during initial render, eager-resolve it. When in doubt, eager-resolve. One line.
-
-**Order matters.** The bus drops a publish with zero handlers _silently_: no throw, no log. A store that publishes in its constructor (e.g. AppStore → `nav.start()` → `URL_CHANGED`) must resolve _after_ its subscribers. Otherwise the boot event vanishes and the bug surfaces only on a deep link or hard refresh. So eager-resolve subscribers first, publishers last. `assertBootSubscribers` (`src/app/bootSubscribers.ts`) turns a forgotten subscriber into a loud boot-time `InvariantError`. Classify the event as `'required'` in `BUS_SUBSCRIBER_POLICY` (`AppBus.ts`) when its delivery is load-bearing; `BOOT_REQUIRED_SUBSCRIBERS` derives from that map. This is INVARIANTS rule 20.
+`assertBootSubscribers` (`src/app/bootSubscribers.ts`) turns a missing subscriber into a boot-time `InvariantError`. Mark an event `'required'` in `BUS_SUBSCRIBER_POLICY` (`AppBus.ts`) when its boot delivery is load-bearing.
 
 ## Banned
 
-| Banned                                                            | Why                                                 | Do this instead                                                           |
-| ----------------------------------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------- |
-| `register*` anywhere outside `src/app/di.ts`                      | One composition root                                | Add the registration in `di.ts`                                           |
-| Raw `Symbol('x')` as a token                                      | Loses the type binding; `resolve` returns `unknown` | `token<IFoo>('IFoo')`                                                     |
-| String tokens                                                     | Same                                                | `token<T>()`                                                              |
-| Importing a concrete class into a consumer just to type the field | Couples to the implementation                       | Depend on the interface; composition root wires the impl                  |
-| Lazy-loaded modules that register at import time                  | Module order is fragile                             | Lazy-load views, not registrations                                        |
-| Calling `resolve` from inside a store body                        | Store should not know about the container           | Take what you need in the constructor, including factories for transients |
-| `useEffect` that calls `resolve`                                  | The view's job is `useResolve(token)` once          | `const store = useResolve(TOKEN_...)`                                     |
+| Banned                                    | Do this instead                                |
+| ----------------------------------------- | ---------------------------------------------- |
+| `register*` outside `src/app/di.ts`       | Add it in `di.ts`                              |
+| `Symbol('x')` or string tokens            | `token<IFoo>('IFoo')`                          |
+| Concrete class as a consumer's field type | Depend on the interface                        |
+| Modules that register at import time      | Lazy-load views, not registrations             |
+| `resolve` inside a store body             | Take it in the constructor, factories included |
+| `resolve` inside `useEffect` in a view    | `useResolve(TOKEN_...)`                        |
 
-## Adding a new injectable: checklist
+## Checklist
 
-1. Pick the kind: service (with interface) or store (no interface).
-2. Pick the lifetime: singleton (default) or transient (one per item).
-3. Create `src/services/<Name>.ts` or `src/views/<Name>Store.ts`.
-4. Export the interface (if applicable) and the token: `export const TOKEN_X = token<X>('X')`.
-5. Write the class. Plain TypeScript, constructor takes dependencies as plain typed params.
-6. Add the registration to `ud_di()` in `src/app/di.ts`.
-7. If the singleton subscribes to the bus on construction, add an eager `resolve(...)` line in `src/app/main.tsx`, above any publisher (see "Eager resolution at startup"). If its event must be delivered at boot, classify it `'required'` in `BUS_SUBSCRIBER_POLICY`.
-
-## Reference
-
-- The container: `src/infrastructure/container.ts` (~50 lines)
-- Container tests: `src/infrastructure/container.test.ts`
-- Composition root: `src/app/di.ts`
-- Eager startup: `src/app/main.tsx`
-- View hook: `src/infrastructure/useResolve.ts`
-- Per-item factory in action: `src/views/TodoListsStore.ts` (`makeList`) + `src/views/transient/TodoListStore.ts` (`makeItem`)
+1. Service (with interface) or store (no interface)? Singleton or transient?
+2. Create `src/services/<Name>.ts` or `src/views/<Name>Store.ts`; export the token beside the type.
+3. Constructor takes dependencies as plain typed params.
+4. Register in `ud_di()`.
+5. Subscribes at construction? Eager-resolve in `main.tsx`, above any publisher.
