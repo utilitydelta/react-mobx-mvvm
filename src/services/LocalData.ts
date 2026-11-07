@@ -14,22 +14,37 @@ export interface ILocalData {
 
 export const TOKEN_ILocalData = token<ILocalData>('ILocalData');
 
-const DB_NAME = 'react-mobx-mvvm';
-const DB_VERSION = 1;
-const STORES = ['lists', 'items'] as const;
+// An app replacing the demo passes its own database name, stores and version (bump the version
+// when the store list changes). latencyMs simulates a slow backend; 0 for none.
+export interface LocalDataOptions {
+  dbName: string;
+  version: number;
+  stores: readonly string[];
+  latencyMs: number;
+}
+
+export const DEMO_LOCAL_DATA: LocalDataOptions = {
+  dbName: 'react-mobx-mvvm',
+  version: 1,
+  stores: ['lists', 'items'],
+  latencyMs: 220,
+};
 
 export class LocalData implements ILocalData {
   private readonly dbPromise: Promise<IDBPDatabase>;
-  private readonly latencyMs = 220;
+  private readonly latencyMs: number;
 
   constructor(
     private clock: IClock,
     private logger: ILogger,
     private metrics: IMetrics,
+    options: LocalDataOptions = DEMO_LOCAL_DATA,
   ) {
-    this.dbPromise = openDB(DB_NAME, DB_VERSION, {
+    this.latencyMs = options.latencyMs;
+    const stores = options.stores;
+    this.dbPromise = openDB(options.dbName, options.version, {
       upgrade(db) {
-        for (const name of STORES) {
+        for (const name of stores) {
           if (!db.objectStoreNames.contains(name)) db.createObjectStore(name);
         }
       },

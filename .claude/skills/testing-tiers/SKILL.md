@@ -77,6 +77,25 @@ Stryker needs a green suite to start. It runs the unit and contract tests throug
 
 There is no score gate. A target number invites tests written to kill noise. Read the survivors, write the tests that matter, and say in the PR which ones you left and why.
 
+## Tests that cannot fail
+
+A green suite proves nothing if its tests cannot go red. Each of these shipped in a game built on this template, passing:
+
+- **The code's own counter.** "Warned for 30 ticks before damage", checked by reading the counter that gates the damage.
+- **A clamp or a default.** "Hearts stay between 0 and 3", when the tick ends with `Math.min(3, Math.max(0, hearts))`; "the HUD shows level 1", before boot has run.
+- **An empty collection.** "Gems never decrease", "saves round-trip gems", "restart keeps gems": all passing with no gems in the game.
+- **A search that floods everything.** "The exit is reachable" over every non-rock cell, saying nothing about where a player who can only jump two cells can get.
+
+Check by planting the break: delete the feature or invert the rule in a scratch edit, and the test must go red.
+
+## Safety is not enough: liveness
+
+Every invariant above is a safety property: nothing bad happens. An empty build satisfies all of them. For each feature, also test that it happens: a generated level places gems in reachable cells, walking onto one raises the count, the water line moves. Without these, the cheapest path to green is to build nothing.
+
+## Keep the fast tier fast
+
+A property test that brute-forces hundreds of seeds can sit just under the 5-second timeout, fail under load, and stall Stryker, which reruns it per mutant. Bound the case count in `pnpm test` and take the large count from an environment variable for a sweep, as the DST does with `DST_RUNS`.
+
 ## Rules that came out of the spike
 
 - **One write in flight per entity.** An optimistic write whose rollback inverts state (`this._done = !this._done`) is wrong once a second write lands before the first settles. Refuse the second write in the store, not only by disabling a control in the view. A create counts as a write: `TodoItemStore.createStarted()` holds the item until its put confirms.

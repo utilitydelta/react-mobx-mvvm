@@ -50,6 +50,7 @@ You use exactly three things from MobX and no more.
 Allowed:
 
 - `makeAutoObservable(this)` in the constructor, before touching observable state.
+- `{ field: false }` overrides on it, for data MobX must not track (a hot-path model; see the mvvm-viewmodel skill).
 - `observer(Component)` from `mobx-react-lite` to subscribe a view.
 - Plain getters on a `*Store` class for computed values (auto-tracked by `makeAutoObservable`).
 

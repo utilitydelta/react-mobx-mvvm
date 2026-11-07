@@ -32,6 +32,13 @@ Usually new files in `src/views/` plus one line in `src/app/di.ts`:
 
 A copy lands in a sandbox with a goal. Before code: know who the app is for (push back if the goal does not say), and grow the oracles with the app. Every store gets a test, every user-visible journey an e2e step. `src/infrastructure/` copies unchanged; `src/services/` and `src/views/` replace the todo demo.
 
+Replacing the demo, in this order (each step keeps `pnpm verify` green):
+
+1. Define your bus events in `AppBusEvents` and classify each in `BUS_SUBSCRIBER_POLICY`.
+2. Adapt the guards, never delete them: `BusNarrator.contract.test.ts`, `seams.contract.test.ts`, `AppBus.test.ts`, `bootSubscribers.test.ts` and `di.test.ts` name the demo's events and stores; `asyncFlow.contract.test.ts` needs one real async store method; `stores.observable.contract.test.ts` lists every stateful store; `app.scenario.test.ts` becomes your journey; `TodoLists.dst.test.ts` becomes your DST (keep a `*.dst.test.ts`, or `pnpm test:dst` runs nothing).
+3. Give `LocalData` your own `LocalDataOptions` (database name, version, stores, latency) in `di.ts`.
+4. Delete the todo stores and views last.
+
 Refactor on a trigger, never mid-bugfix: [when-to-refactor](../when-to-refactor/SKILL.md). Slower oracles (`pnpm test:dst`, `pnpm test:mutation`): [testing-tiers](../testing-tiers/SKILL.md).
 
 ## Bluffs you must not commit

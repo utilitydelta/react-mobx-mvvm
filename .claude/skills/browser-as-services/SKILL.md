@@ -72,6 +72,17 @@ Anything `window.*` or `document.*` that more than one store needs.
 | Time                                   | `src/services/Clock.ts` (`Date.now`, `setTimeout`) |
 | IDs                                    | `src/services/IdGen.ts` (`crypto.randomUUID`)      |
 
+### Canvas and the frame loop
+
+A game, a chart or any canvas view fits the same pattern:
+
+- **Frames:** a `DomFrames` service owns `requestAnimationFrame` and calls a store method with the timestamp. Its fake steps frames by hand, so the loop is deterministic in tests.
+- **The canvas element:** the view hands it over with a callback ref, `ref={canvas.attach}`. A callback ref is a prop, not a hook. A `DomCanvas` service only blits.
+- **Drawing:** a pure function from the model to pixels in a stateless service, testable in Node.
+- **Input that must not be lost:** a key held while the app is still loading takes effect once it is ready. Both games built on this template dropped it.
+
+Keep a large, hot-path model (a grid mutated 30 times a second) out of MobX: see [mvvm-viewmodel](../mvvm-viewmodel/SKILL.md).
+
 When you need a new one (online/offline, media query, broadcast channel, page visibility):
 
 1. Create `src/services/Dom<Area>.ts` with the pattern above.

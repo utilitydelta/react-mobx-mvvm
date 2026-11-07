@@ -83,6 +83,8 @@ Reach for a mocking library only when you need call assertion. A plain object is
 - For awaited bus events: subscribe in the test, call the typed `AppBus` method that awaits (`await bus.todoPersisted(...)`). The handler has run when the await resolves.
 - For thrown `DomainError` subclasses: `await expect(store.doIt()).rejects.toBeInstanceOf(ValidationError)`. Cleanest discrimination available, and it works exactly the way it reads.
 
+- The async-to-flow transform applies to test bodies too, so an async test runs as one MobX batch: reactions and `autorun` fire at its end, not between statements. Assert on getters, not on reactions observed mid-test. Reactivity itself is guarded by `stores.observable.contract.test.ts` and checked in e2e.
+
 ### Work the constructor started
 
 A store that loads at construction (`void this.hydrate()`) hands you no promise to await. Expose the

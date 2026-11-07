@@ -51,6 +51,12 @@ render and / selects nothing`, not `smoke test 3`.
 - **Reloads race persistence.** The UI updates optimistically; the write lands later. Assert on
   something that only appears after the write before you reload, or you have written a flaky test.
 
+## Before any input: wait for ready
+
+Wait for a signal that the app is listening (a loading message gone, a ready attribute) before pressing anything. One build's "exit does not work in the browser" was its own e2e pressing a key before the game attached its listener.
+
+Drive touch with real taps (`locator.tap()` in a project with `hasTouch`), not dispatched events: dispatching skips hit-testing and layout. For landscape phones, add a Playwright project from `devices['Pixel 7 landscape']`.
+
 ## Waiting for a write to land
 
 The DOM updates before persistence does. Before a reload, wait for a signal that only appears after the write: the audit log counter (`Audit log (N)`) is one, because `TODO_PERSISTED` publishes after the put. See the reload journey in `e2e/smoke.spec.ts`.

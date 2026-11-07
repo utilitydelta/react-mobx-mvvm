@@ -28,7 +28,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test:mutation": "stryker run",
-    "test:dst": "DST_SEED=random DST_RUNS=5000 vitest run --testTimeout=600000 dst.test",
+    "test:dst": "DST_SEED=${DST_SEED:-random} DST_RUNS=${DST_RUNS:-5000} vitest run --testTimeout=600000 dst.test",
     "verify": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm build"
   },
   "dependencies": {

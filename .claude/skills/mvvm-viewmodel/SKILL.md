@@ -79,6 +79,15 @@ Change the observable first, await the storage write inside try/rollback, then n
 - **Roll back what you changed, not the world.** Restoring a snapshot of a whole array undoes every concurrent change made since. Re-insert the one item you removed at its old index, or filter out the one item you added (`TodoListStore.removeItem`, `addItem`). In a batch, settle every write with `Promise.allSettled`, re-insert only the failures (shifting each index left by the successful removals before it), toast the `ServerError`s, and re-throw the first failure of any other type.
 - **Event, then toast.** After the write lands, publish `TODO_PERSISTED` (one per item, so the audit log stays per item), then toast. Both sit outside the rollback.
 
+## Data MobX must not track
+
+A large model mutated every frame must not be observable: tracking thousands of cells per tick costs more than it gives. Two ways:
+
+- Hold it as an instance of a class. `makeAutoObservable` makes plain objects, arrays and maps deep observables, but leaves class instances alone.
+- Or exclude the field: `makeAutoObservable<this, '_world'>(this, { _world: false })`.
+
+A getter that reads an excluded field becomes a cached computed that never updates. Exclude the getter too, or expose the values the view needs as observable fields the frame method sets. Plain objects such as an accumulator become deep observables unless excluded.
+
 ## Banned in a \*Store.ts. Do not write these.
 
 | Banned                                                                                      | Why                                            | Do this instead                                                                                                  |
