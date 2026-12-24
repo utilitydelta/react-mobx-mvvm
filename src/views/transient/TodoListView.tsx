@@ -2,19 +2,30 @@ import { observer } from 'mobx-react-lite';
 import type { TodoListStore } from './TodoListStore';
 import { TodoItemView } from './TodoItemView';
 
+// Own components so a keystroke in the draft, or a toggle, does not walk every row.
+const Remaining = observer(function Remaining({ list }: { list: TodoListStore }) {
+  return <span className="text-sm text-slate-500">{list.remaining} remaining</span>;
+});
+
+const Items = observer(function Items({ list }: { list: TodoListStore }) {
+  return (
+    <ul className="flex-1 divide-y divide-slate-100 py-2 dark:divide-slate-800">
+      {list.items.map((item) => (
+        <TodoItemView key={item.id} item={item} onRemove={list.removeItem} />
+      ))}
+    </ul>
+  );
+});
+
 export const TodoListView = observer(function TodoListView({ list }: { list: TodoListStore }) {
   return (
     <section className="flex flex-1 flex-col">
       <header className="flex items-baseline justify-between border-b border-slate-200 pb-2 dark:border-slate-800">
         <h2 className="text-xl font-semibold">{list.name}</h2>
-        <span className="text-sm text-slate-500">{list.remaining} remaining</span>
+        <Remaining list={list} />
       </header>
 
-      <ul className="flex-1 divide-y divide-slate-100 py-2 dark:divide-slate-800">
-        {list.items.map((item) => (
-          <TodoItemView key={item.id} item={item} onRemove={list.removeItem} />
-        ))}
-      </ul>
+      <Items list={list} />
 
       <form
         className="mt-3 flex flex-col gap-1"

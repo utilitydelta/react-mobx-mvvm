@@ -12,11 +12,12 @@ A slow check does not get run, and a check that cannot fail proves nothing. The 
 | Store and service tests | `pnpm test`          | seconds           | Each behaviour, one path at a time                                |
 | DST, fixed seed         | inside `pnpm test`   | about a second    | Settled laws across interleavings, failures and reloads           |
 | Pinned interleaving     | inside `pnpm test`   | milliseconds      | One exact ordering, forever: a DST counterexample or a hand trace |
+| Growth                  | inside `pnpm test`   | about 3 s         | No store operation grows faster than its data                     |
 | e2e                     | `pnpm test:e2e`      | seconds           | The real bundle in Chromium: `Dom*`, boot wiring, IndexedDB       |
 | DST sweep               | `pnpm test:dst`      | about 5 s         | The same laws on 5,000 fresh random runs                          |
 | Mutation                | `pnpm test:mutation` | about 15 s        | That the tests above notice when the code changes                 |
 
-`pnpm verify` runs the first three. The sweep and mutation testing run in the [tend pass](../when-to-refactor/SKILL.md) and after any change to async store behaviour. They are fast enough to run more often; nothing gates on them.
+`pnpm verify` runs everything marked inside `pnpm test`. The sweep and mutation testing run in the [tend pass](../when-to-refactor/SKILL.md) and after any change to async store behaviour. They are fast enough to run more often; nothing gates on them.
 
 ## DST: deterministic simulation
 
@@ -78,6 +79,17 @@ Reading a report (`reports/mutation/index.html`, or `mutation.json`):
 Stryker needs a green suite to start. It runs the unit and contract tests through `vitest.stryker.config.ts`, which leaves out the DST properties. Under pnpm, `stryker.config.json` must list `"plugins": ["@stryker-mutator/vitest-runner"]`, or Stryker finds no runner.
 
 There is no score gate. A target number invites tests written to kill noise. Read the survivors, write the tests that matter, and say in the PR which ones you left and why.
+
+## Performance: count work, do not time it
+
+Timings move with the machine, so a gate on them is either flaky or too loose to catch anything. V8 can count how often each block of code ran. With its optimiser off, the same work gives the same count.
+
+- **`src/views/stores.growth.test.ts`** runs each store operation at three sizes. Doubling the data may double the extra work; quadratic code quadruples it.
+- **`e2e/work.spec.ts`** counts the production bundle in Chromium. An idle page must do nothing, which catches timers and render loops. A keystroke or a toggle must not redo every row. When you add a big list or a busy screen, measure it the same way.
+- **Every e2e test fails on a console error or an uncaught exception.** React and MobX report runaway updates there and carry on.
+- **`vite.config.ts` fails the build** when the JS passes its gzip budget. Raise it on purpose, in the commit that needs it.
+
+The counts do not see layout, paint, or copying done inside the engine (`[...items]`), and only what a test exercises is measured. To find the cause of a red count, record a trace with Chrome DevTools before changing code.
 
 ## Tests that cannot fail
 

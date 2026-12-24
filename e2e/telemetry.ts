@@ -11,6 +11,11 @@ interface TelemetryWindow {
  */
 export const test = base.extend({
   page: async ({ page }, use, testInfo) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(String(e)));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
     await use(page);
     if (testInfo.status !== testInfo.expectedStatus) {
       const dump = await page
@@ -18,6 +23,8 @@ export const test = base.extend({
         .catch(() => '(page unreachable: no telemetry dump)');
       console.log(`\n=== telemetry timeline (${testInfo.title}) ===\n${dump}\n===`);
     }
+    // MobX and React report runaway updates here and carry on.
+    expect(errors, 'console errors').toEqual([]);
   },
 });
 
