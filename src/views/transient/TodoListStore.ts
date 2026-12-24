@@ -21,6 +21,7 @@ export class TodoListStore {
   private _items: TodoItemStore[] = [];
   private _draft = '';
   private _fieldError: string | undefined;
+  private _saving = false;
 
   constructor(
     private bus: IAppBus,
@@ -70,17 +71,22 @@ export class TodoListStore {
     this._fieldError = undefined;
   };
 
+  // Cleared before the save: a second Enter finds nothing to add, and newer typing is never wiped.
   submitDraft = async (): Promise<void> => {
+    const label = this._draft;
+    this._draft = '';
     this._fieldError = undefined;
+    let saved = false;
     try {
-      await this.addItem(this._draft);
-      this._draft = '';
+      saved = await this.addItem(label);
     } catch (cause) {
       if (cause instanceof ValidationError) {
         this._fieldError = cause.message;
         return;
       }
       throw cause;
+    } finally {
+      if (!saved && this._draft === '') this._draft = label;
     }
   };
 
@@ -89,12 +95,18 @@ export class TodoListStore {
   }
 
   persist = async (): Promise<void> => {
-    await this.localData.put('lists', this._id, this.toPlain());
+    this._saving = true;
+    try {
+      await this.localData.put('lists', this._id, this.toPlain());
+    } finally {
+      this._saving = false;
+    }
   };
 
-  addItem = async (label: string): Promise<void> => {
+  /** False when nothing was added. Refused while the list's own create could still roll back. */
+  addItem = async (label: string): Promise<boolean> => {
     const trimmed = label.trim();
-    if (!trimmed) return;
+    if (!trimmed || this._saving) return false;
     if (trimmed.length > MAX_LABEL_LENGTH) {
       throw new ValidationError('label', `Too long (${trimmed.length}/${MAX_LABEL_LENGTH})`);
     }
@@ -110,13 +122,14 @@ export class TodoListStore {
       this._items = this._items.filter((i) => i.id !== itemId);
       if (cause instanceof ServerError) {
         this.bus.toast('error', `Could not add: ${cause.message}`);
-        return;
+        return false;
       }
       throw cause;
     }
     item.createSettled();
     await this.bus.todoPersisted({ listId: this._id, itemId, action: 'created', label: trimmed });
     this.bus.toast('success', 'Added');
+    return true;
   };
 
   removeItem = async (itemId: string): Promise<void> => {

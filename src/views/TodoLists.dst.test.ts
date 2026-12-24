@@ -97,7 +97,7 @@ function at<T>(xs: readonly T[], i: number): T | undefined {
 function issue(
   store: TodoListsStore,
   c: Exclude<Command, { kind: 'settle' }>,
-): Promise<void> | undefined {
+): Promise<unknown> | undefined {
   if (c.kind === 'addList') return store.addList(c.name);
   const list = at(store.lists, c.list);
   if (!list) return undefined;
@@ -152,7 +152,7 @@ function simulate(ordering: Ordering, numRuns: number): Promise<void> {
         const failing = new Set(mask.flatMap((fail, op) => (fail ? [op] : [])));
         const { store, inner } = arrange(s, failing, ordering);
 
-        const pending: Promise<void>[] = [];
+        const pending: Promise<unknown>[] = [];
         for (const c of commands) {
           if (c.kind === 'settle') {
             await settle(s);

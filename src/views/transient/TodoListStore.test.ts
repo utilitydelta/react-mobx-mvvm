@@ -88,6 +88,53 @@ describe('TodoListStore', () => {
     expect(list.fieldError).toBeUndefined();
   });
 
+  it('submitDraft twice adds one item, and keeps text typed while it saves', async () => {
+    const data = new GatedLocalData();
+    const { list } = arrange({ data });
+    list.setDraft('Milk');
+    const first = list.submitDraft();
+    const second = list.submitDraft();
+    list.setDraft('Eggs');
+    while (data.pending > 0) await data.release();
+    await Promise.all([first, second]);
+    expect(list.items.map((i) => i.label)).toEqual(['Milk']);
+    expect(list.draft).toBe('Eggs');
+  });
+
+  it('submitDraft gives the text back when the save fails, unless something newer was typed', async () => {
+    const data = new GatedLocalData();
+    const { list } = arrange({ data });
+    list.setDraft('Milk');
+    const first = list.submitDraft();
+    await data.release(true);
+    await first;
+    expect(list.draft).toBe('Milk');
+
+    const second = list.submitDraft();
+    list.setDraft('Eggs');
+    await data.release(true);
+    await second;
+    expect(list.draft).toBe('Eggs');
+  });
+
+  it('takes no items until its own create confirms, and keeps the draft', async () => {
+    const data = new GatedLocalData();
+    const { list } = arrange({ data });
+    const creating = list.persist();
+    list.setDraft('Milk');
+    await list.submitDraft();
+    await list.addItem('Eggs');
+    expect(data.pending).toBe(1); // only the list's own put
+    expect(list.draft).toBe('Milk');
+
+    await data.release();
+    await creating;
+    const adding = list.submitDraft();
+    await data.release();
+    await adding;
+    expect(list.items.map((i) => i.label)).toEqual(['Milk']);
+  });
+
   it('submitDraft turns a ValidationError into fieldError and keeps the draft', async () => {
     const { list } = arrange();
     list.setDraft('x'.repeat(81));
