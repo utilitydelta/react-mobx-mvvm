@@ -110,13 +110,15 @@ export class TodoListsStore {
   }
 
   private seed = async (): Promise<TodoListStore[]> => {
-    const created: TodoListStore[] = [];
-    for (const name of ['Groceries', 'Reading']) {
+    const created = ['Groceries', 'Reading'].map((name) => {
       const list = this.makeList();
       list.init(this.idGen.next(), name);
-      created.push(list);
-      await list.persist();
-    }
+      return list;
+    });
+    await this.localData.putAll(
+      'lists',
+      created.map((l) => [l.id, l.toPlain()] as const),
+    );
     return created;
   };
 

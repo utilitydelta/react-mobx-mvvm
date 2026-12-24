@@ -62,6 +62,16 @@ describe('TodoListsStore', () => {
     ]);
   });
 
+  it('seeds the example lists in one write, so a reload cannot find half of them', async () => {
+    const data = new InMemoryLocalData();
+    const putAll = vi.spyOn(data, 'putAll');
+    const put = vi.spyOn(data, 'put');
+    const { store } = arrange(undefined, data);
+    await waitForHydration(store);
+    expect(putAll).toHaveBeenCalledTimes(1);
+    expect(put).not.toHaveBeenCalled();
+  });
+
   it('hydrates existing lists with their items from persistence', async () => {
     const { store } = arrange({
       lists: [

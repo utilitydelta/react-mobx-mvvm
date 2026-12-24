@@ -53,6 +53,9 @@ class ScheduledLocalData implements ILocalData {
   put<T>(store: string, key: string, value: T): Promise<void> {
     return this.run(`put ${store}`, () => this.inner.put(store, key, value));
   }
+  putAll<T>(store: string, entries: ReadonlyArray<readonly [string, T]>): Promise<void> {
+    return this.run(`putAll ${store}`, () => this.inner.putAll(store, entries));
+  }
   delete(store: string, key: string): Promise<void> {
     return this.run(`delete ${store}`, () => this.inner.delete(store, key));
   }

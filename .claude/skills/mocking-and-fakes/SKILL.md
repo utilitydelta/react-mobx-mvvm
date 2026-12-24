@@ -7,7 +7,7 @@ description: How to mock services and fake platform dependencies (localStorage, 
 
 The rule, in one line: **wrap the platform API in a small domain service, ship an in-memory fake next to the real implementation, never globally stub anything.**
 
-Wrap at the smallest useful _domain_ interface, not the platform surface. IndexedDB is dozens of types; what a store needs is "save this, load these, delete that": the four methods of `ILocalData`. The real implementation hides the IDB machinery, the fake hides a `Map`, and no test ever sees IDB.
+Wrap at the smallest useful _domain_ interface, not the platform surface. IndexedDB is dozens of types; what a store needs is "save this, load these, delete that": the five methods of `ILocalData`. The real implementation hides the IDB machinery, the fake hides a `Map`, and no test ever sees IDB.
 
 The tell that this is working: the repo has **no global test setup file**. `ThemeStore` once read `window.localStorage` directly and needed a global `matchMedia` stub; wrapping both as services deleted the stub and the setup file with it. If you find yourself adding a global stub, the code under test should grow a service dependency instead.
 
@@ -69,7 +69,7 @@ Promote to a class (tier 2) when the second test would copy the literal.
 
 ## When to reach for `fake-indexeddb` (tier 3)
 
-Only when the **real wrapper itself** must construct in Node. One file does: `src/app/di.test.ts` imports `fake-indexeddb/auto` so resolving the full production graph can instantiate the real `LocalData`. Every other unit test uses `InMemoryLocalData`, and the real wrapper's actual behaviour against real IndexedDB is proven by the e2e smoke suite (`e2e/smoke.spec.ts`) in a real browser.
+Only when the **real wrapper itself** must construct in Node. Two files do, through `fake-indexeddb/auto`: `src/app/di.test.ts`, so the full production graph can resolve, and `src/services/LocalData.test.ts`, which proves a real IndexedDB failure arrives as `ServerError` (the wrapper translates; a store never sees a `DOMException`). Every other unit test uses `InMemoryLocalData`, and the real wrapper's actual behaviour against real IndexedDB is proven by the e2e smoke suite (`e2e/smoke.spec.ts`) in a real browser.
 
 ## Banned
 

@@ -8,6 +8,8 @@ import { type IMetrics } from './Metrics';
 export interface ILocalData {
   get<T>(store: string, key: string): Promise<T | undefined>;
   put<T>(store: string, key: string, value: T): Promise<void>;
+  /** All entries land or none do. */
+  putAll<T>(store: string, entries: ReadonlyArray<readonly [string, T]>): Promise<void>;
   delete(store: string, key: string): Promise<void>;
   all<T>(store: string): Promise<T[]>;
 }
@@ -65,6 +67,14 @@ export class LocalData implements ILocalData {
     });
   }
 
+  putAll<T>(store: string, entries: ReadonlyArray<readonly [string, T]>): Promise<void> {
+    return this.timed('putAll', store, async () => {
+      await this.simulate(`putAll ${store}`);
+      const tx = (await this.dbPromise).transaction(store, 'readwrite');
+      await Promise.all([...entries.map(([key, v]) => tx.store.put(v as never, key)), tx.done]);
+    });
+  }
+
   delete(store: string, key: string): Promise<void> {
     return this.timed('delete', store, async () => {
       await this.simulate(`delete ${store}/${key}`);
@@ -84,6 +94,9 @@ export class LocalData implements ILocalData {
     const start = this.clock.now();
     try {
       return await fn();
+    } catch (cause) {
+      if (cause instanceof DOMException) throw new ServerError(cause.message, { cause });
+      throw cause;
     } finally {
       this.metrics.histogram('local_data_op_duration_ms', this.clock.now() - start, {
         op,
@@ -106,6 +119,10 @@ export class FailingLocalData implements ILocalData {
 
   async put(): Promise<void> {
     throw new ServerError('FailingLocalData: put failed');
+  }
+
+  async putAll(): Promise<void> {
+    throw new ServerError('FailingLocalData: putAll failed');
   }
 
   async delete(): Promise<void> {
@@ -135,6 +152,10 @@ export class InMemoryLocalData implements ILocalData {
 
   async put<T>(store: string, key: string, value: T): Promise<void> {
     this.bucket(store).set(key, value);
+  }
+
+  async putAll<T>(store: string, entries: ReadonlyArray<readonly [string, T]>): Promise<void> {
+    for (const [key, value] of entries) this.bucket(store).set(key, value);
   }
 
   async delete(store: string, key: string): Promise<void> {
@@ -179,6 +200,9 @@ export class GatedLocalData implements ILocalData {
   }
   put<T>(store: string, key: string, value: T) {
     return this.gate(() => this.inner.put(store, key, value));
+  }
+  putAll<T>(store: string, entries: ReadonlyArray<readonly [string, T]>) {
+    return this.gate(() => this.inner.putAll(store, entries));
   }
   delete(store: string, key: string) {
     return this.gate(() => this.inner.delete(store, key));

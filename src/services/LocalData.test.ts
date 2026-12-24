@@ -1,5 +1,33 @@
+import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
-import { InMemoryLocalData } from './LocalData';
+import { ServerError } from '@/domain/errors';
+import { FakeClock } from './Clock';
+import { InMemoryLocalData, LocalData } from './LocalData';
+import { SilentLogger } from './Logger';
+import { NoopMetrics } from './Metrics';
+
+describe('LocalData', () => {
+  const open = () =>
+    new LocalData(new FakeClock(), new SilentLogger(), new NoopMetrics(), {
+      dbName: 'local-data-test',
+      version: 1,
+      stores: ['lists'],
+      latencyMs: 0,
+    });
+
+  it('putAll saves every entry', async () => {
+    const d = open();
+    await d.putAll('lists', [
+      ['a', { id: 'a' }],
+      ['b', { id: 'b' }],
+    ]);
+    expect(await d.all('lists')).toEqual([{ id: 'a' }, { id: 'b' }]);
+  });
+
+  it('an IndexedDB failure reaches the store as ServerError', async () => {
+    await expect(open().put('no-such-store', 'k', 1)).rejects.toBeInstanceOf(ServerError);
+  });
+});
 
 describe('InMemoryLocalData', () => {
   it('round-trips put / get / all / delete', async () => {
