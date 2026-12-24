@@ -1,44 +1,50 @@
 import * as fc from 'fast-check';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { ServerError } from '@/domain/errors';
 import { AppBus } from '@/services/AppBus';
+import { InMemoryDomNavigation } from '@/services/DomNavigation';
 import { InMemoryDomPrompt } from '@/services/DomPrompt';
 import { SequentialIdGen } from '@/services/IdGen';
 import { type ILocalData, InMemoryLocalData } from '@/services/LocalData';
 import { SilentLogger } from '@/services/Logger';
 import { NoopMetrics } from '@/services/Metrics';
-import type { IDomNavigation } from '@/services/DomNavigation';
 import { TodoListsStore } from './TodoListsStore';
 import { type PlainTodoItem, TodoItemStore } from './transient/TodoItemStore';
 import { type PlainTodoList, TodoListStore } from './transient/TodoListStore';
 
-// DST: the seed decides when each storage op runs and which ones fail; a red run prints a
-// replayable seed and shrunk commands. 'fifo' models IndexedDB (ops run in issue order);
-// 'unordered' models a network backend. See the testing-tiers skill.
+// Read the testing-tiers skill before changing this file.
+// 'fifo' models IndexedDB (ops run in issue order); 'unordered' models a network backend.
 type Ordering = 'fifo' | 'unordered';
 
 // Fixed seed in verify; `pnpm test:dst` sweeps random seeds. DST_SEED=<seed> replays one.
 const SEED =
   process.env.DST_SEED === 'random' ? undefined : Number(process.env.DST_SEED ?? 20261107);
-const RUNS = Number(process.env.DST_RUNS ?? 200);
+const RUNS = Number(process.env.DST_RUNS ?? 1000);
+
+const EXAMPLES = ['Groceries', 'Reading'];
 
 class ScheduledLocalData implements ILocalData {
-  private opCount = 0;
   private tail: Promise<unknown> = Promise.resolve();
+  private closed = false;
 
   constructor(
     private s: fc.Scheduler,
-    private inner: InMemoryLocalData,
-    private failing: ReadonlySet<number>,
+    private inner: ILocalData,
+    private nextOpFails: () => boolean,
     private ordering: Ordering,
   ) {}
 
+  /** The page went away: ops still queued never run and never answer. */
+  close(): void {
+    this.closed = true;
+  }
+
   private run<T>(label: string, op: () => Promise<T>): Promise<T> {
-    const n = this.opCount++;
     const go = async (): Promise<T> => {
-      await this.s.schedule(Promise.resolve(), `${label} #${n}`);
-      if (this.failing.has(n)) throw new ServerError(`injected failure on ${label} #${n}`);
+      await this.s.schedule(Promise.resolve(), label);
+      if (this.closed) return new Promise<never>(() => {});
+      if (this.nextOpFails()) throw new ServerError(`injected failure on ${label}`);
       return op();
     };
     if (this.ordering === 'unordered') return go();
@@ -64,24 +70,19 @@ class ScheduledLocalData implements ILocalData {
   }
 }
 
-type Command =
-  | { kind: 'addList'; name: string }
-  | { kind: 'addItem'; list: number; label: string }
-  | { kind: 'toggle'; list: number; item: number }
-  | { kind: 'rename'; list: number; item: number; label: string }
-  | { kind: 'remove'; list: number; item: number }
-  | { kind: 'settle' };
+const EDITS = ['addList', 'type', 'submit', 'toggle', 'rename', 'remove'] as const;
+type UserAction = { kind: (typeof EDITS)[number] | 'reload'; list: number; item: number };
+type Command = UserAction | { kind: 'step' } | { kind: 'settle' };
 
-const label = fc.constantFrom('milk', 'eggs', 'bread', 'tea');
-const pick = fc.nat({ max: 7 });
-
+// Few lists and items, so commands meet on the same ones.
+const pick = fc.nat({ max: 1 });
+const action = <K extends UserAction['kind']>(...kinds: K[]) =>
+  fc.record({ kind: fc.constantFrom(...kinds), list: pick, item: pick });
 const command: fc.Arbitrary<Command> = fc.oneof(
-  fc.record({ kind: fc.constant('addList' as const), name: label }),
-  fc.record({ kind: fc.constant('addItem' as const), list: pick, label }),
-  fc.record({ kind: fc.constant('toggle' as const), list: pick, item: pick }),
-  fc.record({ kind: fc.constant('rename' as const), list: pick, item: pick, label }),
-  fc.record({ kind: fc.constant('remove' as const), list: pick, item: pick }),
-  fc.record({ kind: fc.constant('settle' as const) }),
+  { weight: 10, arbitrary: action(...EDITS) },
+  { weight: 1, arbitrary: action('reload') },
+  { weight: 10, arbitrary: fc.record({ kind: fc.constant('step' as const) }) },
+  { weight: 1, arbitrary: fc.record({ kind: fc.constant('settle' as const) }) },
 );
 
 // About one op in five fails: bugs needing two failures in one run need this density.
@@ -91,109 +92,197 @@ const failureMask = fc.array(
 );
 
 function at<T>(xs: readonly T[], i: number): T | undefined {
-  return xs.length === 0 ? undefined : xs[i % xs.length];
+  return xs[i % xs.length];
 }
 
-function issue(
-  store: TodoListsStore,
-  c: Exclude<Command, { kind: 'settle' }>,
-): Promise<unknown> | undefined {
-  if (c.kind === 'addList') return store.addList(c.name);
-  const list = at(store.lists, c.list);
-  if (!list) return undefined;
-  if (c.kind === 'addItem') return list.addItem(c.label);
-  const item = at(list.items, c.item);
-  if (!item) return undefined;
-  if (c.kind === 'toggle') return item.toggleDone();
-  if (c.kind === 'remove') return list.removeItem(item.id);
-  item.beginEdit();
-  item.setDraft(c.label);
-  return item.commitEdit();
-}
+// Storage only schedules its next op after a macrotask, so checking s.count() without this
+// sees an idle scheduler and nothing ever interleaves.
+const tick = () => new Promise((r) => setImmediate(r));
 
-function arrange(s: fc.Scheduler, failing: ReadonlySet<number>, ordering: Ordering) {
-  const bus = new AppBus(new SilentLogger(), new NoopMetrics());
-  const inner = new InMemoryLocalData();
-  const data = new ScheduledLocalData(s, inner, failing, ordering);
-  const idGen = new SequentialIdGen();
-  const nav: IDomNavigation = {
-    push: vi.fn(),
-    get path() {
-      return '/';
-    },
-    start: () => {},
-    reload: () => {},
-  };
-  const makeList = () => new TodoListStore(bus, data, idGen, () => new TodoItemStore(bus, data));
-  const store = new TodoListsStore(bus, idGen, nav, new InMemoryDomPrompt(), data, makeList);
-  return { store, inner };
-}
-
-// waitAll() can return before a resumed flow schedules more work; drain until quiet.
 async function settle(s: fc.Scheduler): Promise<void> {
   for (let i = 0; i < 1000; i++) {
     await s.waitAll();
-    await new Promise((r) => setTimeout(r, 0));
+    await tick();
     if (s.count() === 0) return;
   }
   throw new Error('scheduler never went quiet');
 }
 
-const sortById = <T extends { id: string }>(xs: T[]) =>
-  [...xs].sort((a, b) => (a.id < b.id ? -1 : 1));
+const byId = <T extends { id: string }>(xs: T[]) => [...xs].sort((a, b) => (a.id < b.id ? -1 : 1));
 
-function simulate(ordering: Ordering, numRuns: number): Promise<void> {
-  return fc.assert(
+async function simulate(
+  ordering: Ordering,
+  makeStorage = () => new InMemoryLocalData(),
+): Promise<Record<string, number>> {
+  const reached: Record<string, number> = {};
+  const reach = (what: string) => (reached[what] = (reached[what] ?? 0) + 1);
+
+  const run = async (s: fc.Scheduler, commands: Command[], mask: boolean[], firstRun: boolean) => {
+    const inner = makeStorage();
+    if (!firstRun) {
+      const items = ['a', 'b'].map((id) => ({ id, listId: 'l', label: id, done: false }));
+      await inner.put('lists', 'l', { id: 'l', name: 'Home' });
+      await inner.putAll(
+        'items',
+        items.map((i) => [i.id, i] as const),
+      );
+    }
+    const idGen = new SequentialIdGen();
+    let ops = 0;
+    let faultsOn = true;
+    const nextOpFails = () => {
+      const fails = faultsOn && mask[ops++] === true;
+      if (fails) reach('fault');
+      return fails;
+    };
+
+    const openPage = () => {
+      const bus = new AppBus(new SilentLogger(), new NoopMetrics());
+      const data = new ScheduledLocalData(s, inner, nextOpFails, ordering);
+      const makeList = () =>
+        new TodoListStore(bus, data, idGen, () => new TodoItemStore(bus, data));
+      const nav = new InMemoryDomNavigation(bus);
+      const store = new TodoListsStore(bus, idGen, nav, new InMemoryDomPrompt(), data, makeList);
+      return { store, data, unsent: new Map<TodoListStore, string>() };
+    };
+    let page = openPage();
+    const reload = () => {
+      page.data.close();
+      page = openPage();
+    };
+
+    let texts = 0;
+    const act = (c: UserAction): Promise<unknown> | undefined => {
+      const text = `text-${++texts}`;
+      if (c.kind === 'addList') return page.store.addList(text);
+      if (c.kind === 'reload') return Promise.resolve(reload());
+      const list = at(page.store.lists, c.list);
+      if (!list) return undefined;
+      if (c.kind === 'type') {
+        page.unsent.set(list, text);
+        return Promise.resolve(list.setDraft(text));
+      }
+      if (c.kind === 'submit') {
+        if (!list.draft) return undefined;
+        page.unsent.delete(list);
+        return list.submitDraft();
+      }
+      const item = at(list.items, c.item);
+      if (!item) return undefined;
+      if (c.kind === 'toggle') return item.toggleDone();
+      if (c.kind === 'remove') return list.removeItem(item.id);
+      item.beginEdit();
+      item.setDraft(text);
+      return item.commitEdit();
+    };
+
+    const rejected: unknown[] = [];
+    const issue = (c: UserAction) => {
+      const busy = s.count() > 0;
+      const p = act(c);
+      if (!p) return;
+      reach(c.kind);
+      if (busy) reach('overlap');
+      p.catch((e: unknown) => rejected.push(e));
+    };
+
+    await tick();
+    for (const c of commands) {
+      if (c.kind === 'settle') await settle(s);
+      else if (c.kind !== 'step') issue(c);
+      else if (s.count() > 0) await s.waitOne();
+      await tick();
+    }
+    await settle(s);
+
+    const { store } = page;
+    const shown = store.lists.flatMap((l) => l.items);
+    const savedLists = await inner.all<PlainTodoList>('lists');
+    const savedItems = await inner.all<PlainTodoItem>('items');
+    const shownIds = store.lists.map((l) => l.id).sort();
+    const savedIds = savedLists.map((l) => l.id).sort();
+    const labels = savedItems.map((i) => i.label);
+
+    expect(rejected, 'every injected failure is handled').toEqual([]);
+    expect(store.loadState, 'loading ends').not.toBe('hydrating');
+    expect(shown.filter((i) => i.saving).length, 'nothing is left saving').toBe(0);
+    const examples = savedLists.filter((l) => EXAMPLES.includes(l.name)).length;
+    expect([0, EXAMPLES.length], 'examples are seeded together').toContain(examples);
+    expect(savedIds, 'every shown list is saved').toEqual(expect.arrayContaining(shownIds));
+    if (store.loadState === 'ready') expect(shownIds, 'every list is shown').toEqual(savedIds);
+    for (const list of store.lists) {
+      const saved = savedItems.filter((i) => i.listId === list.id);
+      const plain = list.items.map((i) => i.toPlain());
+      expect(byId(plain), `shown items match saved\n${s.report()}`).toEqual(byId(saved));
+      const unsent = page.unsent.get(list);
+      if (unsent) expect(list.draft, 'unsent text stays in the field').toBe(unsent);
+    }
+    const orphans = savedItems.filter((i) => !savedIds.includes(i.listId));
+    expect(orphans, 'every saved item has a list').toEqual([]);
+    expect(new Set(labels).size, 'one submit adds one item').toBe(labels.length);
+
+    // Once faults stop, the app must work again.
+    faultsOn = false;
+    if (store.loadState === 'failed') reload();
+    await settle(s);
+    const list = page.store.lists[0]!;
+    list.setDraft('recovered');
+    void list.submitDraft();
+    await settle(s);
+    const after = (await inner.all<PlainTodoItem>('items')).map((i) => i.label);
+    expect(after, 'an add works once faults stop').toContain('recovered');
+  };
+
+  await fc.assert(
     fc.property(
       fc.scheduler(),
-      fc.array(command, { maxLength: 16 }),
+      fc.array(command, { maxLength: 40, size: 'max' }),
       failureMask,
-      async (s, commands, mask) => {
-        const failing = new Set(mask.flatMap((fail, op) => (fail ? [op] : [])));
-        const { store, inner } = arrange(s, failing, ordering);
-
-        const pending: Promise<unknown>[] = [];
-        for (const c of commands) {
-          if (c.kind === 'settle') {
-            await settle(s);
-            continue;
-          }
-          const p = issue(store, c);
-          if (p) pending.push(p);
-          if (s.count() > 0) await s.waitOne();
-        }
-        await settle(s);
-        const outcomes = await Promise.allSettled(pending);
-
-        // 1. Every injected failure is a ServerError, which every store method handles.
-        expect(outcomes.filter((o) => o.status === 'rejected')).toEqual([]);
-
-        // 2. Loading always ends.
-        expect(store.loadState).not.toBe('hydrating');
-
-        // 3. Every list on screen is saved; when loading succeeded, every saved list is shown.
-        const savedLists = await inner.all<PlainTodoList>('lists');
-        const shownIds = store.lists.map((l) => l.id).sort();
-        const savedIds = savedLists.map((l) => l.id).sort();
-        expect(savedIds).toEqual(expect.arrayContaining(shownIds));
-        if (store.loadState === 'ready') expect(shownIds).toEqual(savedIds);
-
-        // 4. Each shown list's items match what is saved for it, field for field.
-        const savedItems = await inner.all<PlainTodoItem>('items');
-        for (const list of store.lists) {
-          const shown = sortById(list.items.map((i) => i.toPlain()));
-          const saved = sortById(savedItems.filter((i) => i.listId === list.id));
-          expect(shown, `items of list ${list.id}\n${s.report()}`).toEqual(saved);
-        }
-      },
+      fc.boolean(),
+      run,
     ),
-    { numRuns, seed: SEED },
+    { numRuns: RUNS, seed: SEED },
   );
+  return reached;
 }
 
 // Only 'fifo': the template ships IndexedDB. Per-aggregate ordering is a server app's job.
 describe('TodoLists under a scheduled, failing store (DST)', () => {
-  it('fifo storage: settles to a UI that matches storage, with no rejected commands', async () => {
-    await simulate('fifo', RUNS);
+  it('holds every law, and the runs reached what the laws are about', async () => {
+    const reached = await simulate('fifo');
+    if (process.env.DST_SHOW) process.stdout.write(`\n${JSON.stringify(reached)}\n`);
+    for (const what of [...EDITS, 'reload', 'fault', 'overlap']) {
+      expect(reached[what] ?? 0, `runs reached ${what}`).toBeGreaterThan(RUNS / 10);
+    }
+  });
+
+  // A law that no broken storage turns red checks nothing.
+  class LandsThenFails extends InMemoryLocalData {
+    override async put<T>(store: string, key: string, value: T): Promise<void> {
+      await super.put(store, key, value);
+      if (store === 'items') throw new ServerError('failed, but it landed');
+    }
+  }
+  class NeverAnswersToggle extends InMemoryLocalData {
+    override put<T>(store: string, key: string, value: T): Promise<void> {
+      if ((value as Partial<PlainTodoItem>).done) return new Promise(() => {});
+      return super.put(store, key, value);
+    }
+  }
+  class HalfABatch extends InMemoryLocalData {
+    override putAll<T>(store: string, entries: ReadonlyArray<readonly [string, T]>): Promise<void> {
+      return super.putAll(store, entries.slice(0, 1));
+    }
+  }
+  it.each([
+    ['shown items match saved', () => new LandsThenFails()],
+    ['nothing is left saving', () => new NeverAnswersToggle()],
+    ['examples are seeded together', () => new HalfABatch()],
+  ])('goes red on "%s" when storage breaks it', async (law, makeStorage) => {
+    const failure = await simulate('fifo', makeStorage).then(
+      () => undefined,
+      (e: unknown) => e as Error,
+    );
+    expect(`${failure?.message}\n${String(failure?.cause)}`).toContain(law);
   });
 });

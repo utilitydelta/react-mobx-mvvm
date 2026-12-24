@@ -10,33 +10,35 @@ A slow check does not get run, and a check that cannot fail proves nothing. The 
 | Tier                    | Command              | Cost on this repo | Proves                                                            |
 | ----------------------- | -------------------- | ----------------- | ----------------------------------------------------------------- |
 | Store and service tests | `pnpm test`          | seconds           | Each behaviour, one path at a time                                |
-| DST, fixed seed         | inside `pnpm test`   | about a second    | Settled invariants across interleavings and injected failures     |
+| DST, fixed seed         | inside `pnpm test`   | about a second    | Settled laws across interleavings, failures and reloads           |
 | Pinned interleaving     | inside `pnpm test`   | milliseconds      | One exact ordering, forever: a DST counterexample or a hand trace |
 | e2e                     | `pnpm test:e2e`      | seconds           | The real bundle in Chromium: `Dom*`, boot wiring, IndexedDB       |
-| DST sweep               | `pnpm test:dst`      | about 35 s        | The same invariants on 5,000 fresh random seeds per property      |
+| DST sweep               | `pnpm test:dst`      | about 5 s         | The same laws on 5,000 fresh random runs                          |
 | Mutation                | `pnpm test:mutation` | about 15 s        | That the tests above notice when the code changes                 |
 
 `pnpm verify` runs the first three. The sweep and mutation testing run in the [tend pass](../when-to-refactor/SKILL.md) and after any change to async store behaviour. They are fast enough to run more often; nothing gates on them.
 
 ## DST: deterministic simulation
 
-`src/views/TodoLists.dst.test.ts` is the model. It drives the real stores against `ScheduledLocalData`, which sends every storage op through a fast-check scheduler. The seed decides when each op runs and which ops throw `ServerError`. Commands fire without awaiting each other, starting while hydrate is still in flight. After everything settles, the property checks invariants:
+`src/views/TodoLists.dst.test.ts` is the model. It drives the real stores against `ScheduledLocalData`, which holds every storage op until the test runs it. One seed draws the user's commands, how far storage gets between them, which ops throw `ServerError`, and page reloads. Commands start while hydrate is still in flight and never await each other.
 
-- no command rejected (every injected failure is handled);
-- loading always ends;
-- the UI matches storage, list for list and item for item.
+A red run prints a seed, a shrunk command list and the law that broke. `DST_SEED=<seed> pnpm vitest run dst.test` replays it. Write the shrunk case down as a pinned test before you fix it: a seed stops replaying when the generator, a store or fast-check changes.
 
-A red run prints a seed and a shrunk command list. `DST_SEED=<seed> pnpm vitest run dst.test` replays it exactly. Write the shrunk case down as a pinned test before you fix it.
+**What to copy into a new app.** Keep the harness, replace the commands and the laws.
 
-**The storage model must match the real backend, or the findings are noise.** `'fifo'` runs ops in issue order, which is how IndexedDB serialises readwrite transactions on one store, and `LocalData` gives every op the same latency. That is the only mode the template runs.
+- **Commands** are what a user can do, typing and reloading included, not only the methods that write. Do not skip what the store should refuse, such as a second toggle while saving: that hides the guard from the test.
+- **Laws** say what must hold once everything settles. The UI matches storage is the first one, and it is not enough. Ask also: is anything left saving, does any record point at a parent that is gone, did one submit make one record, is unsent text still in its field, is anything half-written?
+- **Recovery.** After the laws, turn faults off and do one ordinary action. It must work. An app stuck after a failure otherwise passes every law.
+- **Reach.** Count what the runs did (each command, a fault, a command issued while storage was busy) and assert a floor. A generator that mostly picks from empty lists is green and tests nothing. Raise a low count by fixing the generator, not the floor. `DST_SHOW=1` prints the counts.
+- **Broken storage.** Give the harness a storage that lies (fails but lands, never answers, writes half a batch) and assert the named law goes red. Stryker skips the DST, so nothing else grades it.
 
-`'unordered'` lets any op run first, which is how a network backend behaves: two requests sent a millisecond apart can arrive either way round. It stays in the harness for apps that add a server. Run it there and add-then-remove fails at once, because the delete can land before the create. The fix is per-aggregate ordering: a per-key write queue in the storage service, or versions on each record with a tagged `DomainError` subclass for a stale write. That design belongs to the app that has the server, not to this template (INVARIANTS rule 15).
+**The storage model must match the real backend, or the findings are noise.** `'fifo'` runs ops in issue order, as IndexedDB does for readwrite transactions on one store. Only one op is ever ready, so the seed varies how far storage gets, not the order. That is the only mode the template runs.
 
-**Determinism is the point.** `verify` runs a fixed seed: same code, same verdict, no flakes. The sweep sets `DST_SEED=random`. Never let a random seed into the gate. The first spike did, and `verify` went red on a run where the property simply did not find its bug that time.
+`'unordered'` lets any op run first, which is how a network backend behaves. It stays in the harness for apps that add a server. Run it there and add-then-remove fails at once, because the delete can land before the create. The fix is per-aggregate ordering: a per-key write queue in the storage service, or versions on each record with a tagged `DomainError` subclass for a stale write. A server also adds a third outcome: a timed-out write may have landed, so rolling back is a guess. Model it by failing an op after running it, and have the store re-read instead. That design belongs to the app that has the server, not to this template (INVARIANTS rule 15).
 
-**Random search has a reach.** It finds shallow interleavings in the first handful of cases: the hydrate race took one command. It does not reliably find a bug that needs four specific commands and two specific failures with a success between them. The `removeItem` snapshot rollback went unfound in 10,000 sweep cases, even after the failure mask got denser and a `settle` command was added. A hand trace found it, and a pinned test now holds it. Use DST to explore; use a pinned test for a shape you already know.
+**Determinism is the point.** `verify` runs a fixed seed: same code, same verdict, no flakes. The sweep sets `DST_SEED=random`. Never let a random seed into the gate.
 
-**Adding a command or an invariant.** A new store action that writes storage gets a command in the generator. A new rule about what the UI and storage must agree on gets an invariant. Keep invariants about settled state. Asserting mid-flight state from a random schedule mostly finds your own assumptions.
+**Random search has a reach.** A bug that needs four specific commands and two specific failures can take hundreds of runs or never turn up. Use DST to explore; use a pinned test for a shape you already know.
 
 ## Pinned interleavings: GatedLocalData
 
@@ -95,10 +97,3 @@ Every invariant above is a safety property: nothing bad happens. An empty build 
 ## Keep the fast tier fast
 
 A property test that brute-forces hundreds of seeds can sit just under the 5-second timeout, fail under load, and stall Stryker, which reruns it per mutant. Bound the case count in `pnpm test` and take the large count from an environment variable for a sweep, as the DST does with `DST_RUNS`.
-
-## Rules that came out of the spike
-
-- **One write in flight per entity.** An optimistic write whose rollback inverts state (`this._done = !this._done`) is wrong once a second write lands before the first settles. Refuse the second write in the store, not only by disabling a control in the view. A create counts as a write: `TodoItemStore.createStarted()` holds the item until its put confirms.
-- **Roll back what you changed, not the world.** Restoring a snapshot of a whole array undoes every concurrent change since the snapshot. Re-insert the one item you removed, at its old index.
-
-Both are in [mvvm-viewmodel](../mvvm-viewmodel/SKILL.md).
