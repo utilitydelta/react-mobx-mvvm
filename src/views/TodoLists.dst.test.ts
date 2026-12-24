@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ServerError } from '@/domain/errors';
@@ -141,7 +141,7 @@ const sortById = <T extends { id: string }>(xs: T[]) =>
 
 function simulate(ordering: Ordering, numRuns: number): Promise<void> {
   return fc.assert(
-    fc.asyncProperty(
+    fc.property(
       fc.scheduler(),
       fc.array(command, { maxLength: 16 }),
       failureMask,
