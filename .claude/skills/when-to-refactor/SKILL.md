@@ -17,6 +17,9 @@ The answer is not a schedule. It is a short list of triggers that force the move
 4. **Rule 19 alarm and the next change lands in that file.** A store past ~300 lines or a view past ~80 gets the extraction before the feature, not after. The budget alone, with no change pending, is not a trigger: a big file nobody is touching costs nothing today.
 5. **A test needs a global stub or the DOM.** The behaviour is in the wrong layer. Move it to a store or behind a `Dom*` service first (rule 18). The draft and field error in `TodoListView` moved for this reason: the inline validation had no test because it lived in a view.
 6. **One fact stored twice, or flags that allow illegal combinations.** Derive the second copy in a getter. Replace boolean pairs with one union. `TodoListsStore` once had `isHydrating: boolean`. A failed load could not be expressed, so it showed as a spinner that never ended. `loadState: 'hydrating' | 'ready' | 'failed'` made the failure a state the view has to handle.
+7. **A growth or work test goes red.** The structure costs too much, not the code around it. Index the search with a `Map` ([mvvm-viewmodel](../mvvm-viewmodel/SKILL.md)) or split the component where its reads differ ([mvvm-view](../mvvm-view/SKILL.md)). Do not raise the limit.
+
+Lint warns at the rule 19 sizes (300 lines for a store, 80 for a view). It is a warning because of trigger 4: it blocks nothing until that file next changes.
 
 ## Moments: do not refactor
 

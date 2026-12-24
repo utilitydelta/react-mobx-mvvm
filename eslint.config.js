@@ -5,8 +5,8 @@ import reactRefresh from 'eslint-plugin-react-refresh';
 import tseslint from 'typescript-eslint';
 
 // The INVARIANTS that a machine can check, checked. Each ban names its rule so the error message
-// is the lesson. Prose still carries what lint cannot see (rule 2's private fields, rule 8's
-// inject-vs-bus judgement, rule 19's budget).
+// is the lesson. Prose still carries what lint cannot see, such as
+// rule 8's inject-vs-bus judgement.
 //
 // Flat-config trap: a later block that sets no-restricted-imports REPLACES the rule for its files,
 // it does not merge. So every layer block spreads BASE_RESTRICTED_IMPORTS back in. Set the rule
@@ -88,6 +88,55 @@ const NO_UPWARD_IMPORTS = {
     'Knowledge flows one way (INVARIANTS rule 1). services/ and infrastructure/ may not import from views/ or app/.',
 };
 
+const BARE_ERROR = {
+  selector: "ThrowStatement > NewExpression[callee.name='Error']",
+  message: 'Throw a tagged DomainError subclass, not a bare Error (INVARIANTS rule 17).',
+};
+
+const STORE_SHAPE = [
+  {
+    selector: 'ClassDeclaration[superClass]',
+    message: 'Stores are flat, no inheritance. Inject a service instead (INVARIANTS rule 4).',
+  },
+  {
+    selector:
+      "PropertyDefinition:not([accessibility='private']):not([readonly=true]):not([value.type='ArrowFunctionExpression'])",
+    message: 'Private field, public getter, a method to change it (INVARIANTS rule 2).',
+  },
+  {
+    selector: "MethodDefinition[kind='set']",
+    message: 'No setters: change state in a named method (INVARIANTS rule 2).',
+  },
+  {
+    selector:
+      "MethodDefinition[kind='get'] :matches(AssignmentExpression[left.object.type='ThisExpression'], UpdateExpression[argument.object.type='ThisExpression'])",
+    message: 'A getter only derives. Writing state here runs on every read.',
+  },
+  {
+    selector:
+      "ClassDeclaration:has(PropertyDefinition[key.name=/^_/]):not(:has(CallExpression[callee.name='makeAutoObservable']))",
+    message: 'State without makeAutoObservable(this) never updates a view (INVARIANTS rule 3).',
+  },
+  {
+    selector:
+      ":matches(ForOfStatement, ForStatement, WhileStatement) AssignmentExpression[left.object.type='ThisExpression'] > ArrayExpression > SpreadElement",
+    message: 'Copies the array on every pass. Build a local array, then assign it once.',
+  },
+];
+
+const VIEW_SHAPE = [
+  {
+    selector:
+      ":matches(FunctionDeclaration, FunctionExpression, ArrowFunctionExpression):matches([params.0.type='ObjectPattern']:has(ObjectPattern > TSTypeAnnotation TSTypeReference[typeName.name=/Store$/]), :has(CallExpression[callee.name='useResolve'][arguments.0.name=/Store$/])):not(CallExpression[callee.name='observer'] > *)",
+    message: 'Wrap a component that reads a store in observer(), or it shows stale state.',
+  },
+  {
+    selector:
+      'CallExpression[callee.property.name=/^(filter|sort|toSorted|reduce|find|findIndex|some|every|flatMap)$/]',
+    message: 'Derive it in a store getter: cached and testable (INVARIANTS rule 18).',
+  },
+];
+
 // Platform APIs go through an injected service (INVARIANTS rules 6, 12).
 const PLATFORM_GLOBALS = [
   'window',
@@ -168,13 +217,7 @@ export default tseslint.config(
       'no-console': 'error',
 
       // INVARIANTS rule 17. Tests and infrastructure/ (which stays free of the domain) are exempt.
-      'no-restricted-syntax': [
-        'error',
-        {
-          selector: "ThrowStatement > NewExpression[callee.name='Error']",
-          message: 'Throw a tagged DomainError subclass, not a bare Error (INVARIANTS rule 17).',
-        },
-      ],
+      'no-restricted-syntax': ['error', BARE_ERROR],
     },
   },
 
@@ -211,21 +254,19 @@ export default tseslint.config(
     },
   },
 
-  // Rule 4: stores are flat. (Views may extend Component: an error boundary must.)
+  // Rule 19 sizes warn: the next change to that file pays (when-to-refactor skill).
   {
     files: ['src/views/**/*Store.ts'],
     rules: {
-      'no-restricted-syntax': [
-        'error',
-        {
-          selector: "ThrowStatement > NewExpression[callee.name='Error']",
-          message: 'Throw a tagged DomainError subclass, not a bare Error (INVARIANTS rule 17).',
-        },
-        {
-          selector: 'ClassDeclaration[superClass]',
-          message: 'Stores are flat, no inheritance. Inject a service instead (INVARIANTS rule 4).',
-        },
-      ],
+      'no-restricted-syntax': ['error', BARE_ERROR, ...STORE_SHAPE],
+      'max-lines': ['warn', 300],
+    },
+  },
+  {
+    files: ['src/views/**/*View.tsx'],
+    rules: {
+      'no-restricted-syntax': ['error', BARE_ERROR, ...VIEW_SHAPE],
+      'max-lines': ['warn', 80],
     },
   },
 

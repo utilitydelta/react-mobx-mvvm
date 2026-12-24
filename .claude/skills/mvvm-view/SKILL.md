@@ -34,19 +34,30 @@ export const FooView = observer(function FooView() {
 
 ## Banned in a \*View.tsx. Do not write these.
 
-| Banned                                                       | Why                                           | Do this instead                                                                    |
-| ------------------------------------------------------------ | --------------------------------------------- | ---------------------------------------------------------------------------------- |
-| Any hook: `useState`, `useRef`, `useEffect`... (lint)        | Not the view's job.                           | An observable field on the store                                                   |
-| `useEffect` for app behaviour                                | Side-effects belong in the store.             | `bus.subscribe(...)` in the store constructor (boot order: INVARIANTS rule 20)     |
-| `useContext` for data                                        | Misuse of context.                            | `useResolve(TOKEN_...)`                                                            |
-| `useCallback`, `useMemo`, `React.memo`                       | `observer()` handles re-render scope.         | Nothing. Trust MobX. If you need them, you wrapped the wrong thing in `observer()` |
-| A derived value computed inside JSX                          | Recomputed every render, untestable.          | A `get` accessor on the store (computed, memoised)                                 |
-| `fetch`, `axios`, raw `window.*`                             | Network and platform are services.            | Inject in the store, call from a store method                                      |
-| Reading any observable WITHOUT being wrapped in `observer()` | Component will not re-render when it changes. | Wrap the component in `observer()`                                                 |
-| Wrapping a component that reads no observables               | Pointless overhead.                           | Plain function component                                                           |
-| Importing from `src/services/*` directly into a view         | Views couple to stores, not services.         | Inject the service into a store, read derived state from the store                 |
-| Threading state down via props for app data                  | Prop drilling.                                | Each view resolves the store it needs                                              |
-| A `*View.tsx` file longer than ~80 lines                     | The view has logic that belongs in the store. | Refactor                                                                           |
+| Banned                                                       | Why                                           | Do this instead                                                                |
+| ------------------------------------------------------------ | --------------------------------------------- | ------------------------------------------------------------------------------ |
+| Any hook: `useState`, `useRef`, `useEffect`... (lint)        | Not the view's job.                           | An observable field on the store                                               |
+| `useEffect` for app behaviour                                | Side-effects belong in the store.             | `bus.subscribe(...)` in the store constructor (boot order: INVARIANTS rule 20) |
+| `useContext` for data                                        | Misuse of context.                            | `useResolve(TOKEN_...)`                                                        |
+| `useCallback`, `useMemo`, `React.memo`                       | `observer()` handles re-render scope.         | Split the component where the reads differ (below)                             |
+| A derived value computed inside JSX                          | Recomputed every render, untestable.          | A `get` accessor on the store (computed, memoised)                             |
+| `fetch`, `axios`, raw `window.*`                             | Network and platform are services.            | Inject in the store, call from a store method                                  |
+| Reading any observable WITHOUT being wrapped in `observer()` | Component will not re-render when it changes. | Wrap the component in `observer()`                                             |
+| Wrapping a component that reads no observables               | Pointless overhead.                           | Plain function component                                                       |
+| Importing from `src/services/*` directly into a view         | Views couple to stores, not services.         | Inject the service into a store, read derived state from the store             |
+| Threading state down via props for app data                  | Prop drilling.                                | Each view resolves the store it needs                                          |
+| A `*View.tsx` file longer than ~80 lines                     | The view has logic that belongs in the store. | Refactor                                                                       |
+
+## What a component reads is what re-renders it
+
+`observer()` re-renders a component when any observable it read changes. So where you read decides the cost.
+
+- **A list's rows get their own component, and so does anything that changes often beside them.** `TodoListView` reads the draft; `Items` reads `list.items`; `Remaining` reads the count. When all three sat in one component, each keystroke walked every row.
+- **Pass the store, read it inside.** `<Row item={item} />`, not `<Row label={item.label} done={item.done} />`, which makes the parent read every row's fields.
+- **One row's state must not touch the others.** `list.id === store.currentListId` inside the `map` re-renders the whole list on each selection. Fine for a sidebar of ten; for hundreds, give the row its own `observer()`.
+- **Hundreds of rows need windowing**, with the visible range on the store.
+
+`e2e/work.spec.ts` measures this. Lint catches a component that takes a store without `observer()`.
 
 ## Forms: the draft lives on the store
 

@@ -81,6 +81,15 @@ Change the observable first, await the storage write inside try/rollback, then n
 - **Records that only make sense together go in one `putAll`.** A reload between two `put`s leaves half of them, and startup code that checks "is it empty?" never finishes the job (`TodoListsStore.seed`).
 - **Event, then toast.** After the write lands, publish `TODO_PERSISTED` (one per item, so the audit log stays per item), then toast. Both sit outside the rollback.
 
+## Getters and collections
+
+- **Derive, do not store.** If a value follows from other fields, it is a getter. A second copy needs every method to remember it.
+- **A getter is cached only while a view is reading it, and only without arguments.** A method such as `itemById(id)` searches again on every call. If callers loop over it, expose a getter that builds a `Map` once.
+- **No search inside a loop.** `find` within `filter` is quadratic and looks harmless with ten rows. Build the `Map` or `Set` first, as `TodoListsStore.rebuild` does.
+- **Assign a collection once.** Build a local array, then set the field. `this._items = [...this._items, x]` in a loop copies everything on each pass.
+
+`src/views/stores.growth.test.ts` turns red when an operation grows faster than its data. Add a line there for each new store operation that touches a collection.
+
 ## Data MobX must not track
 
 A large model mutated every frame must not be observable: tracking thousands of cells per tick costs more than it gives. Two ways:
